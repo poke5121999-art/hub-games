@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<script src="/survivor-web-hub/js/game-gate.js?v=20261110b"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Auto Arena · Đấu 1v1</title>
+<style>
+:root { --a:#e5484d; --b:#3e8ef7; --bg:#14161c; --card:#1d2029; --line:#2c3040; --text:#e8eaf0; --dim:#8b91a3; --gold:#f5c542; }
+* { box-sizing:border-box; }
+html,body { margin:0; background:var(--bg); color:var(--text); font:14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+body { padding:10px max(10px,env(safe-area-inset-right)) 70px max(10px,env(safe-area-inset-left)); }
+h1 { font-size:18px; margin:0 0 8px; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+h1 small { color:var(--dim); font-weight:400; font-size:12px; }
+.cols { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; }
+@media (max-width:720px) and (orientation:portrait) { .cols { grid-template-columns:1fr; } }
+.side { min-width:0; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px; border-top:4px solid var(--c); }
+.side.a { --c:var(--a); } .side.b { --c:var(--b); }
+.side h2 { margin:0 0 6px; font-size:15px; color:var(--c); display:flex; justify-content:space-between; align-items:center; }
+.lbl { color:var(--dim); font-size:12px; margin:8px 0 4px; }
+.chips { display:flex; flex-wrap:wrap; gap:5px; }
+.chip { border:1px solid var(--line); background:#252937; color:var(--text); border-radius:8px; padding:5px 8px; cursor:pointer; font:inherit; font-size:13px; }
+.chip small { display:block; color:var(--dim); font-size:10.5px; }
+.chip.on { border-color:var(--c); background:color-mix(in srgb,var(--c) 25%,#252937); }
+.row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+select,input { background:#252937; color:var(--text); border:1px solid var(--line); border-radius:7px; padding:5px 6px; font:inherit; }
+input[type=number] { width:64px; }
+.kit { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:minmax(0,1fr); gap:3px; }
+.kit li { display:flex; gap:6px; align-items:center; background:#232733; border-radius:7px; padding:4px 6px; font-size:12.5px; }
+.kit li b { white-space:nowrap; flex:none; }
+.kit li span { min-width:0; }
+.kit li span { color:var(--dim); flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.kit li .x { background:none; border:0; color:var(--dim); cursor:pointer; font-size:15px; padding:0 4px; }
+.kit li.start { opacity:.6; }
+.stars { color:var(--gold); letter-spacing:-1px; }
+.train { color:var(--dim); font-size:12px; margin-top:5px; }
+.err { color:#ff8a8a; font-size:12px; margin-top:5px; min-height:1em; }
+.bar { position:fixed; left:0; right:0; bottom:0; background:#0f1116ee; border-top:1px solid var(--line); font-size:13px; padding:6px max(10px,env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left)); display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:center; backdrop-filter:blur(6px); }
+.btn { border:0; border-radius:8px; padding:6px 10px; font:inherit; font-weight:600; cursor:pointer; background:#2d3242; color:var(--text); }
+.btn.go { background:linear-gradient(90deg,var(--a),var(--b)); font-size:15px; padding:7px 22px; color:#fff; }
+.btn:disabled { opacity:.4; cursor:default; }
+.odds { font-size:13px; color:var(--dim); }
+.odds b.a { color:var(--a); } .odds b.b { color:var(--b); }
+a.link { color:var(--dim); font-size:12px; }
+</style>
+</head>
+<body>
+<h1>⚔️ Đấu 1v1 <small>Chọn nhân vật và build cho hai bên, rồi bấm Đánh để xem trận.</small></h1>
+<div class="cols">
+  <section class="side a" data-s="a"></section>
+  <section class="side b" data-s="b"></section>
+</div>
+<div class="bar">
+  <span class="row">Trận số <input id="seed" type="number" min="0" value="1"><button class="btn" id="dice" title="Trận khác">🎲</button></span>
+  <span class="row">Tốc độ <select id="speed"><option value="1">x1</option><option value="0.5">x0.5</option><option value="0.25">x0.25 (chậm)</option></select></span>
+  <button class="btn" id="swap" title="Đổi bên">⇄</button>
+  <button class="btn" id="rand">Ngẫu nhiên</button>
+  <button class="btn" id="odds">Đo 100 trận</button>
+  <span class="odds" id="oddsOut"></span>
+  <button class="btn go" id="go">ĐÁNH</button>
+  <a class="link" href="index.html?lab=run">Lắp chi tiết →</a>
+</div>
+<script src="pvp-data.js"></script>
+<script src="lab.js"></script>
+<script>
+"use strict";
+const D = window.PVP_DATA, LAB = window.aaLab;
+const ARCH = { balanced:"Cân bằng", fast:"Nhanh", tank:"Trâu", combo:"Combo", evasive:"Né tránh", guard:"Đỡ đòn", counter:"Phản đòn", reversal:"Lật đòn", "heavy hitter":"Đánh mạnh", precise:"Chính xác", "quick combo":"Combo nhanh" };
+const RAR = { common:"Thường", rare:"Hiếm", elite:"Tinh anh", epic:"Sử thi", legendary:"Huyền thoại", mythical:"Thần thoại" };
+const KIND = { skill:"✦", weapon:"⚔", companion:"🐾" };
+const PATHS = JSON.parse(LAB.paths());
+const pretty = (id) => id.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
+const KEY = "aa.pvp.v1";
+const fresh = (hero, path) => ({ hero, rarity:"elite", level:30, path, tier:2, kit:null });
+let st = { a: fresh("matsuko", "dodge"), b: fresh("hikari", "guard-reversal"), seed: 1, speed: "1" };
+try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.a && s.b) st = { ...st, ...s }; } catch {}
+
+/** The lab side for a pick: a kit code once edited, else the path at its tier (or the start kit alone). */
+function sideSpec(p) {
+  const s = { hero: p.hero, rarity: p.rarity, level: +p.level };
+  if (p.kit !== null) s.kit = p.kit.map((e) => `${e.kind}:${e.id}:${e.stars}`).join(",");
+  else if (p.path) { s.path = p.path; s.tier = +p.tier; }
+  return s;
+}
+const spec = (seed) => ({ a: sideSpec(st.a), b: sideSpec(st.b), seed });
+function resolve() { try { return JSON.parse(LAB.fight(JSON.stringify(spec(+st.seed)))); } catch (e) { return { ok:false, error:String(e) }; } }
+/** The lab's refusal in Vietnamese where it is a common one; the original text otherwise. */
+function viError(e) {
+  let m;
+  if ((m = /(\d+) entries in (\d+) slots/.exec(e))) return `${m[1]} món mà độ hiếm này chỉ có ${m[2]} ô. Bỏ bớt món hoặc tăng độ hiếm.`;
+  if ((m = /level .* is outside \w+'s 1\.\.(\d+)/.exec(e))) return `Cấp phải trong khoảng 1 tới ${m[1]}.`;
+  return e.replace(/^side [ab]: /, "");
+}
+
+function render() {
+  const r = resolve();
+  for (const s of ["a", "b"]) renderSide(s, r);
+  document.getElementById("seed").value = st.seed;
+  document.getElementById("speed").value = st.speed;
+  document.getElementById("go").disabled = !r.ok;
+  localStorage.setItem(KEY, JSON.stringify(st));
+}
+
+function renderSide(s, r) {
+  const p = st[s], el = document.querySelector(`.side.${s}`);
+  const cap = D.rarities.find((x) => x.id === p.rarity).cap;
+  const build = r.ok ? r.sides[s] : null;
+  const fighter = r.ok ? r.log.fighters.find((f) => f.team === (s === "a" ? 0 : 1)) : null;
+  const err = !r.ok && r.error.startsWith(`side ${s}`) ? r.error : (!r.ok && s === "a" && !/^side /.test(r.error) ? r.error : "");
+  const entries = build ? build.entries : (p.kit || []);
+  const line = (e) => { const l = D.entries[`${e.kind}:${e.id}`]; return l ? l[Math.min((e.level || e.stars) - 1, l.length - 1)] || "" : ""; };
+  const owned = new Set(entries.map((e) => `${e.kind}:${e.id}`));
+  const starts = fighter ? fighter.passives.filter((x) => !entries.some((e) => e.kind === "skill" && e.id === x.id)) : [];
+  el.innerHTML = `
+    <h2><span>Bên ${s.toUpperCase()} · ${D.heroes.find((h) => h.id === p.hero).name}</span>${fighter ? `<small style="color:var(--dim)">❤ ${fighter.hp}</small>` : ""}</h2>
+    <div class="lbl">Nhân vật</div>
+    <div class="chips">${D.heroes.map((h) => `<button class="chip${h.id === p.hero ? " on" : ""}" data-hero="${h.id}">${h.name}<small>${ARCH[h.archetype] || h.archetype}</small></button>`).join("")}</div>
+    <div class="lbl">Độ hiếm · cấp</div>
+    <div class="row"><select data-k="rarity">${D.rarities.map((x) => `<option value="${x.id}"${x.id === p.rarity ? " selected" : ""}>${RAR[x.id] || x.id}</option>`).join("")}</select>
+      <input type="number" data-k="level" min="1" max="${cap}" value="${p.level}"> <span class="odds">/ ${cap}</span></div>
+    <div class="lbl">Lối build mẫu</div>
+    <div class="chips">${PATHS.map((x) => `<button class="chip${p.kit === null && p.path === x.id ? " on" : ""}" data-path="${x.id}">${x.name}</button>`).join("")}
+      <button class="chip${p.kit === null && !p.path ? " on" : ""}" data-path="">Bộ khởi đầu</button></div>
+    <div class="row" style="margin-top:6px">${p.kit === null && p.path ? `Mức sao ${[1, 2, 3].map((t) => `<button class="chip${+p.tier === t ? " on" : ""}" data-tier="${t}">${"★".repeat(t)}</button>`).join("")}` : p.kit !== null ? `<span class="odds">Đã chỉnh tay.</span> <button class="chip" data-reset>Về lối mẫu</button>` : ""}</div>
+    <div class="lbl">Build (${entries.length} món${starts.length ? ` + ${starts.length} kỹ năng gốc` : ""}) · bấm × để bỏ</div>
+    <ul class="kit">${entries.map((e, i) => `<li><b>${KIND[e.kind] || ""} ${pretty(e.id)}</b> <b class="stars">${"★".repeat(e.stars)}</b><span title="${line(e)}">${line(e)}</span><button class="x" data-del="${i}" title="Bỏ">×</button></li>`).join("")}
+      ${starts.map((x) => `<li class="start"><b>✦ ${pretty(x.id)}</b><span>kỹ năng gốc của nhân vật</span></li>`).join("")}</ul>
+    <div class="row" style="margin-top:6px"><select data-add><option value="">+ Thêm món…</option>${["skill", "weapon", "companion"].map((k) => `<optgroup label="${{ skill:"Kỹ năng", weapon:"Vũ khí", companion:"Pet" }[k]}">${Object.keys(D.entries).filter((key) => key.startsWith(k + ":") && !owned.has(key)).map((key) => `<option value="${key}">${pretty(key.split(":")[1])}</option>`).join("")}</optgroup>`).join("")}</select>
+      <select data-addstars><option value="1">★</option><option value="2" selected>★★</option><option value="3">★★★</option></select></div>
+    ${build ? `<div class="train">Điểm tập: Máu ${build.training.hp} · Sức ${build.training.str} · Nhanh nhẹn ${build.training.agi} · Tốc độ ${build.training.spd}</div>` : ""}
+    <div class="err">${err ? viError(err) : ""}</div>`;
+}
+
+function editKit(s, f) {
+  const p = st[s];
+  if (p.kit === null) { const r = resolve(); p.kit = r.ok ? r.sides[s].entries.map((e) => ({ kind:e.kind, id:e.id, stars:e.stars })) : []; }
+  f(p.kit);
+}
+
+for (const el of document.querySelectorAll(".side")) {
+  const s = el.dataset.s;
+  el.addEventListener("click", (ev) => {
+    const t = ev.target.closest("button"); if (!t) return;
+    const p = st[s];
+    if (t.dataset.hero) { p.hero = t.dataset.hero; if (p.kit !== null) p.kit = null; }
+    else if (t.dataset.path !== undefined) { p.path = t.dataset.path; p.kit = null; }
+    else if (t.dataset.tier) p.tier = +t.dataset.tier;
+    else if (t.dataset.reset !== undefined) p.kit = null;
+    else if (t.dataset.del !== undefined) editKit(s, (k) => k.splice(+t.dataset.del, 1));
+    else return;
+    clearOdds(); render();
+  });
+  el.addEventListener("change", (ev) => {
+    const t = ev.target, p = st[s];
+    if (t.dataset.k === "rarity") { p.rarity = t.value; const cap = D.rarities.find((x) => x.id === p.rarity).cap; p.level = Math.min(+p.level, cap) || cap; }
+    else if (t.dataset.k === "level") p.level = Math.max(1, Math.round(+t.value) || 1);
+    else if (t.dataset.add !== undefined && t.value) { const [kind, id] = t.value.split(":"); const stars = +el.querySelector("[data-addstars]").value; editKit(s, (k) => k.push({ kind, id, stars })); }
+    else return;
+    clearOdds(); render();
+  });
+}
+const clearOdds = () => { document.getElementById("oddsOut").textContent = ""; };
+document.getElementById("seed").onchange = (e) => { st.seed = Math.max(0, Math.round(+e.target.value) || 0); clearOdds(); render(); };
+document.getElementById("dice").onclick = () => { st.seed = Math.floor(Math.random() * 100000); render(); };
+document.getElementById("speed").onchange = (e) => { st.speed = e.target.value; render(); };
+document.getElementById("swap").onclick = () => { [st.a, st.b] = [st.b, st.a]; clearOdds(); render(); };
+document.getElementById("rand").onclick = () => {
+  const pick = (xs) => xs[Math.floor(Math.random() * xs.length)];
+  for (const s of ["a", "b"]) st[s] = { ...fresh(pick(D.heroes).id, pick(PATHS).id), tier: pick([1, 2, 3]) };
+  st.seed = Math.floor(Math.random() * 100000); clearOdds(); render();
+};
+document.getElementById("odds").onclick = () => {
+  let a = 0, b = 0, n = 0;
+  for (let i = 1; i <= 100; i++) {
+    const r = JSON.parse(LAB.fight(JSON.stringify(spec(i))));
+    if (!r.ok) break;
+    n++; if (r.log.winner === 0) a++; else if (r.log.winner === 1) b++;
+  }
+  document.getElementById("oddsOut").innerHTML = n ? `100 trận: <b class="a">A ${a}</b> · <b class="b">B ${b}</b>${n - a - b ? ` · hoà ${n - a - b}` : ""}` : "";
+};
+document.getElementById("go").onclick = () => {
+  const q = new URLSearchParams({ lab: "1", seed: st.seed });
+  for (const s of ["a", "b"]) {
+    const x = sideSpec(st[s]);
+    q.set(s, x.hero); q.set(s + "rar", x.rarity); q.set(s + "level", x.level);
+    if (x.kit !== undefined) q.set(s + "k", x.kit);
+    if (x.path) { q.set(s + "p", x.path); q.set(s + "tier", x.tier); }
+  }
+  if (st.speed !== "1") q.set("speed", st.speed);
+  location.href = "index.html?" + q.toString();
+};
+render();
+</script>
+</body>
+</html>
