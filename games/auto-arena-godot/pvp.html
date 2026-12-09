@@ -12,16 +12,16 @@ html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font
 button { font:inherit; color:inherit; cursor:pointer; }
 img { display:block; }
 /* ---------- the versus screen (Tekken 8's select: a fighter each side, the roster between them) */
-#vs { position:fixed; inset:0; display:grid; grid-template-columns:minmax(0,1fr) minmax(230px,34vw) minmax(0,1fr); padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+#vs { position:fixed; inset:0; display:grid; grid-template-columns:minmax(0,1fr) minmax(230px,34%) minmax(0,1fr); padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   background:radial-gradient(ellipse at 18% 40%,#ff3b5530,transparent 55%),radial-gradient(ellipse at 82% 40%,#2f8cff30,transparent 55%),linear-gradient(180deg,#151a2a,#090b12); }
 .side { position:relative; overflow:hidden; display:flex; flex-direction:column; justify-content:flex-end; align-items:flex-start; padding:10px 12px 10px; cursor:pointer; --c:var(--a); }
 .side.b { --c:var(--b); align-items:flex-end; text-align:right; }
 .side .bust { position:absolute; top:4%; left:50%; height:62%; max-width:130%; transform:translateX(-50%); object-fit:contain; filter:drop-shadow(0 0 18px color-mix(in srgb,var(--c) 60%,transparent)); pointer-events:none; }
 .side.b .bust { transform:translateX(-50%) scaleX(-1); }
-.side .ghost { position:absolute; top:0; left:0; right:0; font:900 italic clamp(40px,11vh,90px)/1 system-ui; color:color-mix(in srgb,var(--c) 22%,transparent); text-transform:uppercase; padding:4px 8px; white-space:nowrap; pointer-events:none; }
+.side .ghost { position:absolute; top:0; left:0; right:0; font:900 italic 44px/1 system-ui; color:color-mix(in srgb,var(--c) 22%,transparent); text-transform:uppercase; padding:4px 8px; white-space:nowrap; pointer-events:none; }
 .side.b .ghost { text-align:right; }
 .side.active::after { content:""; position:absolute; inset:3px; border:2px solid var(--c); border-radius:12px; box-shadow:inset 0 0 22px color-mix(in srgb,var(--c) 45%,transparent); pointer-events:none; }
-.who { position:relative; font:900 italic clamp(22px,7.5vh,36px)/1 system-ui; text-transform:uppercase; letter-spacing:.5px; text-shadow:0 2px 0 #000; }
+.who { position:relative; font:900 italic 30px/1 system-ui; text-transform:uppercase; letter-spacing:.5px; text-shadow:0 2px 0 #000; }
 .tags { position:relative; display:flex; gap:4px; flex-wrap:wrap; margin:4px 0 6px; }
 .side.b .tags { justify-content:flex-end; }
 .tag { background:var(--c); color:#fff; font-weight:700; font-size:11px; padding:1px 6px; border-radius:3px; display:inline-flex; align-items:center; gap:3px; }
@@ -65,6 +65,18 @@ input.seed { width:58px; background:#232a40; color:var(--text); border:1px solid
 .odds { font-size:12px; color:var(--dim); min-height:15px; }
 .odds b.a { color:var(--a); } .odds b.b { color:var(--b); }
 .err { color:#ff8a8a; font-size:11px; text-align:center; }
+[data-info],[data-uniq] { cursor:pointer; }
+.ic:active,.uniq:active { transform:scale(.94); }
+#tip { position:fixed; z-index:20; display:none; width:300px; max-width:92%; background:linear-gradient(180deg,#232b44,#151a2b); border:1px solid #4a5680; border-radius:10px; padding:9px; box-shadow:0 8px 30px #000c; }
+#tip.open { display:block; }
+#tip .th { display:flex; gap:8px; align-items:center; }
+#tip .th img { width:46px; height:46px; border-radius:8px; flex:none; }
+#tip .th b { display:block; font-size:14px; } #tip .th small { color:var(--dim); font-size:11px; }
+#tip .st { color:var(--gold); }
+#tip .fx { margin-top:6px; color:#9dff8a; font-size:12px; line-height:1.35; }
+#tip .lv { margin-top:4px; font-size:11px; color:var(--dim); line-height:1.4; }
+#tip .lv b { color:#cfd4e6; font-weight:600; }
+#tip .ds { margin-top:6px; color:var(--dim); font-size:11.5px; font-style:italic; }
 @media (orientation:portrait) and (max-width:700px) {
   html,body { overflow:auto; }
   #vs { position:static; grid-template-columns:1fr 1fr; grid-template-rows:auto auto; min-height:100%; }
@@ -141,7 +153,8 @@ input.seed { width:58px; background:#232a40; color:var(--text); border:1px solid
   <section class="side b" data-s="b"></section>
 </div>
 <div id="sheet"><div class="box" id="box"></div></div>
-<script src="pvp-data.js?v=20261209b"></script>
+<div id="tip"></div>
+<script src="pvp-data.js?v=20261209c"></script>
 <script src="lab.js?v=20261209b"></script>
 <script>
 "use strict";
@@ -178,8 +191,9 @@ function viError(e) {
   if ((m = /level .* is outside \w+'s 1\.\.(\d+)/.exec(e))) return `Cấp phải trong khoảng 1 tới ${m[1]}.`;
   return e.replace(/^side ([ab]): /, (x, s) => `Bên ${s.toUpperCase()}: `);
 }
-const icon = (e, cls = "ic") => `<span class="${cls}" title="${esc(ent(e).name)} ${"★".repeat(e.stars)}"><img src="${ent(e).icon}" alt=""><i>${"★".repeat(e.stars)}</i></span>`;
+const icon = (e, cls = "ic") => `<span class="${cls}" data-info="${e.kind}:${e.id}:${e.stars}:${e.level || ""}"><img src="${ent(e).icon}" alt=""><i>${"★".repeat(e.stars)}</i></span>`;
 const pathName = (p) => p.kit !== null ? "Tự lắp" : PATHS.find((x) => x.id === (p.path || "")).name + (p.path ? " " + "★".repeat(p.tier) : "");
+const sigText = (h, lv) => h.signature ? `${ent({ kind:"skill", id:h.signature }).name}: ${lineOf({ kind:"skill", id:h.signature }, lv)}` : "Chưa có hiệu ứng trong bản remake";
 const sigLevel = (fighter, h) => fighter ? (fighter.passives.find((x) => x.id === h.signature) || {}).level || 1 : 1;
 
 // ---------------------------------------------------------------- the versus screen
@@ -209,7 +223,7 @@ function renderSide(s, r) {
     <img class="bust" src="${h.bust}" alt="">
     <div class="who">${esc(h.name)}</div>
     <div class="tags"><span class="tag">${ARCH[h.archetype] || h.archetype}</span><span class="tag dim"><img src="${R.medal}" alt="">${RAR[p.rarity]} · Cấp ${p.level}</span>${b.ok ? `<span class="tag dim">❤ ${b.fighter.hp}</span>` : ""}</div>
-    <div class="uniq" title="${esc(h.unique.flavour)}"><span class="uicon"><img src="${h.unique.icon}" alt=""></span><div><b>${esc(h.unique.name)}</b><small>${esc(ent(sig).name)}: ${esc(lineOf(sig, sigLevel(b.fighter, h)))}</small></div></div>
+    <div class="uniq" data-uniq="${h.id}" data-siglv="${sigLevel(b.fighter, h)}"><span class="uicon"><img src="${h.unique.icon}" alt=""></span><div><b>${esc(h.unique.name)}</b><small>${esc(sigText(h, sigLevel(b.fighter, h)))}</small></div></div>
     <div class="kitrow">${b.ok ? b.build.entries.map((e) => icon(e)).join("") : ""}</div>
     ${b.ok ? `<div class="stats">${["hp", "str", "agi", "spd"].map((k) => `<span title="Điểm tập"><img src="${D.stats[k]}" alt="">${b.build.training[k]}</span>`).join("")}</div>` : ""}
     <button class="buildbtn" data-open>⚙ Build: ${esc(pathName(p))}</button>`;
@@ -296,7 +310,7 @@ function renderSheet() {
         ${have ? `${have.stars !== sheet.stars ? `<button class="act" data-set>Đổi ${"★".repeat(sheet.stars)}</button>` : ""}<button class="act del" data-del>Bỏ</button>` : `<button class="act" data-add>Thêm</button>`}</div>`;
     }
     body = levelBar + `<div class="uniqbig"><span class="uicon"><img src="${h.unique.icon}" alt=""></span><div><b>${esc(h.unique.name)}</b> <small style="color:var(--dim)">unique</small><p>${esc(h.unique.flavour)}</p>
-      <div class="sig">Kỹ năng gốc: <b style="color:#fff">${esc(ent(sig).name)}</b> · ${esc(lineOf(sig, sigLevel(cur.fighter, h)))}</div></div></div>
+      <div class="sig">${h.signature ? `Kỹ năng gốc: <b style="color:#fff">${esc(ent(sig).name)}</b> · ${esc(lineOf(sig, sigLevel(cur.fighter, h)))}` : "Chưa có hiệu ứng trong bản remake (game ghi: sẽ thiết kế ở slice sau)."}</div></div></div>
       <div class="sec">Build <small>${kit.length}/${R.slots} ô · ${p.kit === null ? `đang theo "${esc(pathName(p))}"` : "tự lắp"}</small></div>
       <div class="slots">${kit.map((e) => `<button class="slot${sel && sel.key === `${e.kind}:${e.id}` ? " sel" : ""}" data-pick="${e.kind}:${e.id}"><img src="${ent(e).icon}" alt=""><i>${"★".repeat(e.stars)}</i></button>`).join("")}${Array.from({ length:Math.max(0, R.slots - kit.length) }, () => '<span class="slot"></span>').join("")}</div>
       <div class="serr">${cur.ok ? "" : esc(viError(cur.error))}</div>
@@ -336,6 +350,45 @@ boxEl.addEventListener("change", (ev) => {
   clearOdds(); renderSheet();
 });
 document.getElementById("sheet").addEventListener("click", (ev) => { if (ev.target.id === "sheet") closeSheet(); });
+// ---------------------------------------------------------------- the info card: tap any item or unique to read it
+const KINDS = { skill:"Kỹ năng", weapon:"Vũ khí", companion:"Pet" };
+const STAR_LV = [0, 1, 5, 8];
+const tip = document.getElementById("tip");
+function showTip(el) {
+  let html;
+  if (el.dataset.uniq) {
+    const h = hero(el.dataset.uniq), sig = { kind:"skill", id:h.signature };
+    html = `<div class="th"><img src="${h.unique.icon}" alt=""><div><b>${esc(h.unique.name)}</b><small>Unique của ${esc(h.name)}</small></div></div>
+      <div class="ds">${esc(h.unique.flavour)}</div>
+      <div class="fx">${h.signature ? `Kỹ năng gốc: ${esc(sigText(h, +el.dataset.siglv || 1))}` : "Chưa có hiệu ứng trong bản remake (game ghi: sẽ thiết kế ở slice sau)."}</div>
+      ${h.signature && ent(sig).des ? `<div class="lv">${esc(ent(sig).des)}</div>` : ""}`;
+  } else {
+    const [kind, id, stars, level] = el.dataset.info.split(":"), e = { kind, id, stars:+stars }, lv = +level || STAR_LV[+stars];
+    html = `<div class="th"><img src="${ent(e).icon}" alt=""><div><b>${esc(ent(e).name)} <span class="st">${"★".repeat(+stars)}</span></b><small>${KINDS[kind] || kind} · cấp ${lv}</small></div></div>
+      <div class="fx">${esc(lineOf(e, lv))}</div>
+      <div class="lv">${[1, 2, 3].map((t) => `<b>${"★".repeat(t)}</b> ${esc(lineOf(e, STAR_LV[t]))}`).join("<br>")}</div>
+      ${ent(e).des ? `<div class="ds">${esc(ent(e).des)}</div>` : ""}`;
+  }
+  tip.innerHTML = html;
+  tip.classList.add("open");
+  const z = parseFloat(document.body.style.zoom) || 1, b = el.getBoundingClientRect(), r = { left:b.left / z, top:b.top / z, bottom:b.bottom / z, width:b.width / z };
+  const vw = innerWidth / z, vh = innerHeight / z, w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = r.left + r.width / 2 - w / 2, y = r.top - h - 8;
+  if (y < 6) y = r.bottom + 8;
+  tip.style.left = Math.max(6, Math.min(vw - w - 6, x)) + "px";
+  tip.style.top = Math.max(6, Math.min(vh - h - 6, y)) + "px";
+}
+document.addEventListener("click", (ev) => {
+  const el = ev.target.closest("[data-info],[data-uniq]");
+  if (el) { ev.stopPropagation(); ev.preventDefault(); showTip(el); return; }
+  if (tip.classList.contains("open") && !ev.target.closest("#tip")) { tip.classList.remove("open"); if (!ev.target.closest("#sheet")) { ev.stopPropagation(); } }
+}, true);
+addEventListener("scroll", () => tip.classList.remove("open"), true);
+
+// The page is laid out for a phone held landscape (844x390 CSS px); a bigger screen zooms it up whole.
+function fit() { const z = Math.max(1, Math.min(innerWidth / 844, innerHeight / 390)); document.body.style.zoom = z.toFixed(3); tip.classList.remove("open"); }
+addEventListener("resize", fit);
+fit();
 render();
 </script>
 </body>
