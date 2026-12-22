@@ -4,6 +4,8 @@
 		<script src="/survivor-web-hub/js/game-gate.js?v=20261110b"></script>
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<link rel="preload" as="fetch" crossorigin="anonymous" fetchpriority="high" href="index.wasm?v=81c90f77">
+		<link rel="preload" as="fetch" crossorigin="anonymous" fetchpriority="high" href="index.pck?v=be8e683b">
 		<meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data: https://*.supabase.co">
 		<title>Auto Arena Dominus</title>
 		<style>
@@ -299,6 +301,7 @@ body {
         setTimeout(() => answered(id, refuse(broken)), 0);
         return;
       }
+      if (event === "AA_SAVE_GET" && input.includes('"base"')) window.aaBoot?.picked(JSON.parse(input).base);
       waiting.set(id, answered);
       worker.postMessage({ id, event, input });
     },
@@ -384,28 +387,118 @@ body {
     return files[rel] ? `${rel}?v=${files[rel]}` : url;
   };
   const real = window.fetch.bind(window);
+
+  // Every pack comes through one line (decision web.download-line): at most LANES at a time, the ones the player needs
+  // next first. A pack that a better one overtakes is read no further until its turn comes back, and loses nothing.
+  const LANES = 2;
+  const PIECE = 1048576;
+  const next = { hero: "", picked: Boolean(stored), rivals: [], drawn: new Set(), focus: [] };
+  const FIGHT = ["weapons", "sounds", "arena-colosseum"];
+  const jobs = [];
+  let seq = 0;
+  let turns = [];
+  function rank(id) {
+    if (next.focus.includes(id)) return 0;
+    if (id === next.hero) return 1;
+    if (FIGHT.includes(id)) return 2;
+    if (id === next.rivals[0]) return 3;
+    if (next.drawn.has(id)) return 5;
+    if (say.starters.includes(id) && !stored) return next.picked ? 7 : 4;
+    return id === "late" || id.startsWith("music-") ? 6 : 1;
+  }
+  const before = (a, b) => rank(a.id) - rank(b.id) || a.seq - b.seq;
+  async function turn(job) {
+    while (jobs.filter((j) => before(j, job) < 0).length >= LANES) await new Promise((go) => turns.push(go));
+  }
+  function moved() {
+    const go = turns;
+    turns = [];
+    for (const f of go) f();
+  }
+  function line(rel, to, init) {
+    const job = { id: rel.replace(/^packs\//, "").replace(/(\.(s3tc|etc2))?\.pck$/, ""), seq: seq++ };
+    jobs.push(job);
+    const end = () => {
+      if (jobs.includes(job)) jobs.splice(jobs.indexOf(job), 1);
+      moved();
+    };
+    init?.signal?.addEventListener("abort", end);
+    return (async () => {
+      try {
+        await turn(job);
+        init?.signal?.throwIfAborted();
+        const r = await real(to, init);
+        if (!r.ok || !r.body) {
+          end();
+          return r;
+        }
+        const reader = r.body.getReader();
+        const body = new ReadableStream({
+          async start(out) {
+            try {
+              // Handed on in pieces of 1 MB: Godot takes one a frame, and at the network's own 16 KB an 8 MB hero that was
+              // already here took it 480 frames.
+              let parts = [];
+              let held = 0;
+              const pass = () => {
+                if (!held) return;
+                const piece = new Uint8Array(held);
+                let at = 0;
+                for (const p of parts) {
+                  piece.set(p, at);
+                  at += p.length;
+                }
+                parts = [];
+                held = 0;
+                out.enqueue(piece);
+              };
+              for (;;) {
+                await turn(job);
+                const { done, value } = await reader.read();
+                if (done) break;
+                parts.push(value);
+                held += value.length;
+                if (held >= PIECE) pass();
+              }
+              pass();
+              end();
+              out.close();
+            } catch (err) {
+              end();
+              out.error(err);
+            }
+          },
+          cancel(why) {
+            end();
+            return reader.cancel(why);
+          },
+        });
+        return new Response(body, { status: r.status, headers: r.headers });
+      } catch (err) {
+        end();
+        throw err;
+      }
+    })();
+  }
+
   const early = new Map();
+  const asked = new Set();
   window.fetch = (url, init) => {
     const to = versioned(url);
     asked.add(to);
     const got = early.get(to);
     early.delete(to);
+    const rel = to === url ? "" : to.replace(/\?.*$/, "");
+    const fetched = () => (rel.startsWith("packs/") ? line(rel, to, init) : real(to, init));
     // A download ahead that failed is Godot's to make: its own rounds of retries see the fault (web.net-retry).
-    return got ? got.then((r) => r || real(to, init)) : real(to, init);
+    return got ? got.then((r) => r || fetched()) : fetched();
   };
-  const asked = new Set();
-  /** Fetches `rel` now for Godot's later request; resolves when it is in. */
+  /** Puts `rel` in the line now for Godot's later request. */
   function ahead(rel) {
     const to = versioned(rel);
-    if (to === rel || asked.has(to)) return early.get(to);
+    if (to === rel || asked.has(to)) return;
     asked.add(to);
-    early.set(
-      to,
-      real(to)
-        .then(async (r) => (r.ok ? new Response(await r.arrayBuffer(), { status: 200, headers: { "Content-Type": "application/octet-stream" } }) : null))
-        .catch(() => null),
-    );
-    return early.get(to);
+    early.set(to, line(rel, to).then((r) => (r.ok ? r : null)).catch(() => null));
   }
   let format = "";
   function firstPacks() {
@@ -414,7 +507,11 @@ body {
     if (gl) gl.getExtension("WEBGL_lose_context").loseContext();
     let bases = say.starters;
     if (stored) bases = [...new Set([...stored.matchAll(/\\?"base\\?":\\?"([a-z]+)/g)].map((m) => m[1]))].filter((id) => files[`packs/${id}.${format}.pck`]).slice(0, 1);
+    next.hero = bases[0] || "";
     for (const id of bases) ahead(`packs/${id}.${format}.pck`);
+    ahead(`packs/weapons.${format}.pck`);
+    ahead("packs/sounds.pck");
+    ahead("packs/arena-colosseum.pck");
     mark(`packs ahead=${bases.join(",")} format=${format}`);
   }
 
@@ -455,11 +552,22 @@ body {
       root.classList.add("out");
       setTimeout(() => root.remove(), 400);
     },
-    // The next rivals' heroes, the first card's (picked as the screen opens) before the others, one at a time: the
-    // fight's weapons and sounds, which Godot asks for on Home, come with the first.
-    async rivals(bases) {
-      if (!format) return;
-      for (const id of bases) await ahead(`packs/${id}.${format}.pck`);
+    // What the player is about to need (`line`): the hero picked, the rivals drawn (the first card's, picked as the screen
+    // opens, before the others), and the packs a fight now loading waits for.
+    picked(base) {
+      next.hero = base;
+      next.picked = true;
+      moved();
+    },
+    rivals(bases) {
+      next.rivals = bases;
+      for (const id of bases) next.drawn.add(id);
+      moved();
+      if (format) for (const id of bases) ahead(`packs/${id}.${format}.pck`);
+    },
+    focus(ids) {
+      next.focus = JSON.parse(ids);
+      moved();
     },
     // The page's failure notice (the engine could not start) shows instead.
     fail() {
@@ -468,10 +576,10 @@ body {
   };
   mark("page");
   if ("serviceWorker" in navigator && location.protocol === "https:") window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch((err) => console.warn(`hub boot: no service worker (${err})`)));
-})({"en":{"loading":"Loading","tip":"TIP","tips":["Winning consecutive matches in a single match will earn gem reward.","Win 3 stars in the match the team will be rewarded with boxes.","Login continuously to get gold and experience in the Home Base.","Hero will \u003cem>automatically\u003c/em> use their skills and weapons while fighting.","You can increase Hero's highest level by \u003cem>fusion\u003c/em> them.","Higher the skill level are, higher the usability in the match."],"starters":["kinu","youta","hikari"]},"vi":{"loading":"Đang tải","tip":"MẸO","tips":["Thắng liên tiếp ở các trận đấu đơn sẽ được thưởng Ngọc.","Thắng 3 sao ở trận đấu đội sẽ được thưởng nhiều.","Đăng nhập liên tục để lấy vàng và kinh nghiệm trong Nhà chính.","Anh hùng sẽ \u003cem>tự động\u003c/em> sử dụng các kỹ năng và vũ khí trong khi chiến đấu.","Bạn có thể tăng cấp độ cao nhất của anh hùng bằng cách \u003cem>Hợp thể\u003c/em> các anh hùng.","Cấp của kỹ năng càng cao thì kỹ năng càng tỏ ra hữu dụng hơn."],"starters":["kinu","youta","hikari"]},"th":{"loading":"กำลังโหลด","tip":"ทิป","tips":["การชนะการต่อสู้เดี่ยวจะได้รับรางวัลเพชร","ชนะ 3 ดาวในการแข่งขันแบบทีมได้รับรางวัลใหญ่","เข้าสู่ระบบอย่างต่อเนื่องเพื่อรับทองคำและประสบการณ์ในบ้านหลัก","ฮีโร่จะ\u003cem>อัตโนมัติ\u003c/em> ใช้ทักษะและอาวุธของคุณ ในขณะที่ต่อสู้","คุณสามารถเพิ่มระดับสูงสุดของนักรบได้ด้วย\u003cem> การผสม\u003c/em> นักรบ","ระดับทักษะสูงเท่าไหร่ก็ยิ่งมีประโยชน์มากขึ้นเท่านั้น"],"starters":["kinu","youta","hikari"]}}, {"index.js":"92672e1e","index.pck":"daf9ead5","index.wasm":"81c90f77","local-server.js":"856a9f8c","gl-warm.js":"012c0ed2","gl-programs.json":"012c0ed2","packs/arena-arena_1.pck":"5e876836","packs/arena-arena_2.pck":"d7a6dabd","packs/arena-arena_3.pck":"0abb5eb0","packs/arena-arena_4.pck":"b80dfbbf","packs/arena-arena_5.pck":"65a91c2b","packs/arena-arena_6.pck":"ed0c8cc9","packs/arena-arena_7.pck":"6e43687e","packs/arena-colosseum.pck":"48e679d4","packs/boar.etc2.pck":"1b9aaca1","packs/boar.s3tc.pck":"f1c6bb77","packs/golem.etc2.pck":"83f0c92f","packs/golem.s3tc.pck":"db1cbe86","packs/hikari.etc2.pck":"345f5af6","packs/hikari.s3tc.pck":"050a56fd","packs/hitomi.etc2.pck":"a03bac29","packs/hitomi.s3tc.pck":"d007a0fb","packs/kaiyo.etc2.pck":"5b239c60","packs/kaiyo.s3tc.pck":"78c492f6","packs/kinu.etc2.pck":"8d4fa9ae","packs/kinu.s3tc.pck":"d43a5d8a","packs/late.pck":"4b3f532a","packs/matsuko.etc2.pck":"de02ef54","packs/matsuko.s3tc.pck":"267738fc","packs/music-peritunematerial-battlefield4.pck":"72f12b11","packs/music-peritunematerial-breakthrough.pck":"0228f4b1","packs/music-peritunematerial-crisis.pck":"f60a242e","packs/music-peritunematerial-fight.pck":"115faa22","packs/nishi.etc2.pck":"e75ab9e5","packs/nishi.s3tc.pck":"322de147","packs/reiko.etc2.pck":"d006fddf","packs/reiko.s3tc.pck":"e7e342e7","packs/sounds.pck":"78d70481","packs/sumiko.etc2.pck":"54859aca","packs/sumiko.s3tc.pck":"bc8e887f","packs/thorn.etc2.pck":"8e705670","packs/thorn.s3tc.pck":"b750c6e1","packs/tiger.etc2.pck":"ae91dca2","packs/tiger.s3tc.pck":"adc8588e","packs/umi.etc2.pck":"c79c30ed","packs/umi.s3tc.pck":"5dc44a19","packs/weapons.etc2.pck":"dae782af","packs/weapons.s3tc.pck":"9a657c2b","packs/youta.etc2.pck":"de69c595","packs/youta.s3tc.pck":"e048972b","packs/yuuka.etc2.pck":"35279603","packs/yuuka.s3tc.pck":"07219e0e"}, (() => { try { return localStorage.getItem("aa-dominus-godot:server:v1"); } catch { return null; } })());</script>
+})({"en":{"loading":"Loading","tip":"TIP","tips":["Winning consecutive matches in a single match will earn gem reward.","Win 3 stars in the match the team will be rewarded with boxes.","Login continuously to get gold and experience in the Home Base.","Hero will \u003cem>automatically\u003c/em> use their skills and weapons while fighting.","You can increase Hero's highest level by \u003cem>fusion\u003c/em> them.","Higher the skill level are, higher the usability in the match."],"starters":["kinu","youta","hikari"]},"vi":{"loading":"Đang tải","tip":"MẸO","tips":["Thắng liên tiếp ở các trận đấu đơn sẽ được thưởng Ngọc.","Thắng 3 sao ở trận đấu đội sẽ được thưởng nhiều.","Đăng nhập liên tục để lấy vàng và kinh nghiệm trong Nhà chính.","Anh hùng sẽ \u003cem>tự động\u003c/em> sử dụng các kỹ năng và vũ khí trong khi chiến đấu.","Bạn có thể tăng cấp độ cao nhất của anh hùng bằng cách \u003cem>Hợp thể\u003c/em> các anh hùng.","Cấp của kỹ năng càng cao thì kỹ năng càng tỏ ra hữu dụng hơn."],"starters":["kinu","youta","hikari"]},"th":{"loading":"กำลังโหลด","tip":"ทิป","tips":["การชนะการต่อสู้เดี่ยวจะได้รับรางวัลเพชร","ชนะ 3 ดาวในการแข่งขันแบบทีมได้รับรางวัลใหญ่","เข้าสู่ระบบอย่างต่อเนื่องเพื่อรับทองคำและประสบการณ์ในบ้านหลัก","ฮีโร่จะ\u003cem>อัตโนมัติ\u003c/em> ใช้ทักษะและอาวุธของคุณ ในขณะที่ต่อสู้","คุณสามารถเพิ่มระดับสูงสุดของนักรบได้ด้วย\u003cem> การผสม\u003c/em> นักรบ","ระดับทักษะสูงเท่าไหร่ก็ยิ่งมีประโยชน์มากขึ้นเท่านั้น"],"starters":["kinu","youta","hikari"]}}, {"index.js":"92672e1e","index.pck":"be8e683b","index.wasm":"81c90f77","local-server.js":"856a9f8c","gl-warm.js":"012c0ed2","gl-programs.json":"012c0ed2","packs/arena-arena_1.pck":"5e876836","packs/arena-arena_2.pck":"d7a6dabd","packs/arena-arena_3.pck":"0abb5eb0","packs/arena-arena_4.pck":"b80dfbbf","packs/arena-arena_5.pck":"65a91c2b","packs/arena-arena_6.pck":"ed0c8cc9","packs/arena-arena_7.pck":"6e43687e","packs/arena-colosseum.pck":"48e679d4","packs/boar.etc2.pck":"1b9aaca1","packs/boar.s3tc.pck":"f1c6bb77","packs/golem.etc2.pck":"83f0c92f","packs/golem.s3tc.pck":"db1cbe86","packs/hikari.etc2.pck":"345f5af6","packs/hikari.s3tc.pck":"050a56fd","packs/hitomi.etc2.pck":"a03bac29","packs/hitomi.s3tc.pck":"d007a0fb","packs/kaiyo.etc2.pck":"5b239c60","packs/kaiyo.s3tc.pck":"78c492f6","packs/kinu.etc2.pck":"8d4fa9ae","packs/kinu.s3tc.pck":"d43a5d8a","packs/late.pck":"4b3f532a","packs/matsuko.etc2.pck":"de02ef54","packs/matsuko.s3tc.pck":"267738fc","packs/music-peritunematerial-battlefield4.pck":"72f12b11","packs/music-peritunematerial-breakthrough.pck":"0228f4b1","packs/music-peritunematerial-crisis.pck":"f60a242e","packs/music-peritunematerial-fight.pck":"115faa22","packs/nishi.etc2.pck":"e75ab9e5","packs/nishi.s3tc.pck":"322de147","packs/reiko.etc2.pck":"d006fddf","packs/reiko.s3tc.pck":"e7e342e7","packs/sounds.pck":"78d70481","packs/sumiko.etc2.pck":"54859aca","packs/sumiko.s3tc.pck":"bc8e887f","packs/thorn.etc2.pck":"8e705670","packs/thorn.s3tc.pck":"b750c6e1","packs/tiger.etc2.pck":"ae91dca2","packs/tiger.s3tc.pck":"adc8588e","packs/umi.etc2.pck":"c79c30ed","packs/umi.s3tc.pck":"5dc44a19","packs/weapons.etc2.pck":"dae782af","packs/weapons.s3tc.pck":"9a657c2b","packs/youta.etc2.pck":"de69c595","packs/youta.s3tc.pck":"e048972b","packs/yuuka.etc2.pck":"35279603","packs/yuuka.s3tc.pck":"07219e0e"}, (() => { try { return localStorage.getItem("aa-dominus-godot:server:v1"); } catch { return null; } })());</script>
 		<script src="index.js?v=92672e1e"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":7921328,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":7921520,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
