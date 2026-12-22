@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<script src="/survivor-web-hub/js/game-gate.js?v=20261110b"></script>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data: https://*.supabase.co">
+		<title>Auto Arena Dominus</title>
+		<style>
+html, body, #canvas {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+body {
+	color: white;
+	background-color: black;
+	overflow: hidden;
+	touch-action: none;
+}
+
+#canvas {
+	display: block;
+}
+
+#canvas:focus {
+	outline: none;
+}
+
+#status, #status-splash, #status-progress {
+	position: absolute;
+	left: 0;
+	right: 0;
+}
+
+#status, #status-splash {
+	top: 0;
+	bottom: 0;
+}
+
+#status {
+	background-color: #242424;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	visibility: hidden;
+}
+
+#status-splash {
+	max-height: 100%;
+	max-width: 100%;
+	margin: auto;
+}
+
+#status-splash.show-image--false {
+	display: none;
+}
+
+#status-splash.fullsize--true {
+	height: 100%;
+	width: 100%;
+	object-fit: contain;
+}
+
+#status-splash.use-filter--false {
+	image-rendering: pixelated;
+}
+
+#status-progress, #status-notice {
+	display: none;
+}
+
+#status-progress {
+	bottom: 10%;
+	width: 50%;
+	margin: 0 auto;
+}
+
+#status-notice {
+	background-color: #5b3943;
+	border-radius: 0.5rem;
+	border: 1px solid #9b3943;
+	color: #e0e0e0;
+	font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
+	line-height: 1.3;
+	margin: 0 2rem;
+	overflow: hidden;
+	padding: 1rem;
+	text-align: center;
+	z-index: 1;
+}
+		</style>
+		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+
+	</head>
+	<body>
+<style>
+#aa-boot{position:fixed;inset:0;z-index:1000;overflow:hidden;background:#d92bc4 url(img/bg.webp) center/cover;font:700 20px/1.3 AaBody,system-ui,sans-serif;color:#fff;user-select:none;-webkit-user-select:none;transition:opacity .35s ease-out}
+#aa-boot.out{opacity:0;pointer-events:none}
+@font-face{font-family:AaTitle;src:url(img/title.woff2);font-display:block}
+@font-face{font-family:AaBody;src:url(img/body.woff2);font-display:block}
+#aa-boot .u{position:absolute;left:0;top:0;width:100%;height:100%;font-size:calc(100vh/36)}
+#aa-boot img{position:absolute;left:2%;bottom:14.9%;height:75.1%;transform:scaleX(-1);animation:aa-in .4s ease-out}
+#aa-boot .name{position:absolute;right:5.2%;top:22%;text-align:right;font:400 4.6em/1 AaTitle,Impact,sans-serif;letter-spacing:.02em;text-shadow:0 .06em 0 rgba(60,0,80,.55)}
+#aa-boot .name small{display:block;margin-top:.5em;font:700 .27em/1.2 AaBody,system-ui,sans-serif;letter-spacing:.12em;color:#ffe9ff}
+#aa-boot .strip{position:absolute;left:0;right:0;bottom:0;height:11.2%;background:rgba(76,18,109,.71)}
+#aa-boot .word{position:absolute;right:5.2%;bottom:16.8%;font:400 1.5em/1 AaTitle,Impact,sans-serif;text-transform:uppercase}
+#aa-boot .word i{font-style:normal;color:#2cfeee;display:inline-block;min-width:2.4em;text-align:right;font-size:1.3em}
+#aa-boot .track{position:absolute;left:5.5%;right:5.2%;bottom:8.9%;height:6%;background:#2e2e2e;overflow:hidden}
+#aa-boot .fill{position:absolute;inset:0;background:#ffdf00;transform-origin:0 50%;transform:scaleX(.02);transition:transform .5s ease-out}
+#aa-boot .fill:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.65),transparent) 0 0/30% 100% no-repeat;animation:aa-sweep 1.6s linear infinite}
+#aa-boot .tip{position:absolute;left:5.5%;right:5.5%;bottom:0;height:8.9%;display:flex;align-items:center;gap:.6em;font-size:1em}
+#aa-boot .tip b{color:#00ffef}
+#aa-boot .tip em{font-style:normal;color:orange}
+@keyframes aa-sweep{from{transform:translateX(-40%)}to{transform:translateX(110%)}}
+@keyframes aa-in{from{opacity:0}to{opacity:1}}
+</style>
+<div id="aa-boot" role="progressbar"><div class="u"><img src="img/girl.webp" alt=""><div class="name">AUTO ARENA<small></small></div><div class="strip"></div><div class="word"><span></span> <i>0%</i></div><div class="track"><div class="fill"></div></div><div class="tip"><b></b><span></span></div></div></div>
+
+		<canvas id="canvas">
+			Your browser does not support the canvas tag.
+		</canvas>
+
+		<noscript>
+			Your browser does not support JavaScript.
+		</noscript>
+
+		<div id="status">
+			
+			<progress id="status-progress"></progress>
+			<div id="status-notice"></div>
+		</div>
+
+		<script>(function netBoot(texts, tries, waits) {
+  const lang = String(navigator.language || "en").slice(0, 2).toLowerCase();
+  const say = texts[lang] || texts.en;
+  const font = '600 15px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Noto Sans Thai",sans-serif';
+  const retrying = new Set();
+  const stuck = [];
+  let banner = null;
+  let popup = null;
+
+  function draw() {
+    const asking = stuck.length > 0;
+    if (asking && !popup) {
+      popup = document.createElement("div");
+      popup.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;background:rgba(0,0,0,.55)";
+      const panel = document.createElement("div");
+      panel.id = "aa-net-popup";
+      panel.style.cssText = `width:100%;max-width:420px;box-sizing:border-box;padding:22px 24px;border-radius:16px;background:#1c1f2b;border:1px solid rgba(255,255,255,.14);box-shadow:0 10px 30px rgba(0,0,0,.5);color:#fff;font:${font};font-size:17px;line-height:1.45;text-align:center;white-space:pre-line;cursor:pointer;user-select:none;-webkit-user-select:none`;
+      panel.textContent = say.stuck;
+      panel.addEventListener("click", tap);
+      popup.appendChild(panel);
+      document.body.appendChild(popup);
+      console.log(`net boot popup shown files=${stuck.map((s) => s.file).join(",")} lang=${lang}`);
+    } else if (!asking && popup) {
+      popup.remove();
+      popup = null;
+    }
+    const text = retrying.size > 0 && !asking;
+    if (text && !banner) {
+      banner = document.createElement("div");
+      banner.id = "aa-net-text";
+      banner.style.cssText = `position:fixed;top:12px;left:0;right:0;margin:0 auto;width:fit-content;z-index:2147483646;display:flex;align-items:center;gap:10px;max-width:calc(100vw - 32px);box-sizing:border-box;padding:8px 16px;border-radius:999px;background:rgba(22,24,34,.92);box-shadow:0 4px 16px rgba(0,0,0,.4);color:#fff;font:${font};pointer-events:none`;
+      const spin = document.createElement("span");
+      spin.style.cssText = "flex:none;width:14px;height:14px;box-sizing:border-box;border-radius:50%;border:2px solid rgba(255,255,255,.3);border-top-color:#fff";
+      spin.animate([{ transform: "rotate(0turn)" }, { transform: "rotate(1turn)" }], { duration: 900, iterations: Infinity });
+      const words = document.createElement("span");
+      words.textContent = say.unstable;
+      banner.append(spin, words);
+      document.body.appendChild(banner);
+      console.log(`net boot text shown files=${[...retrying].join(",")} lang=${lang}`);
+    } else if (!text && banner) {
+      banner.remove();
+      banner = null;
+      console.log("net boot text hidden");
+    }
+  }
+
+  function tap() {
+    const waiting = stuck.splice(0);
+    draw();
+    console.log(`net boot popup tapped files=${waiting.map((s) => s.file).join(",")}`);
+    for (const s of waiting) s.resume();
+  }
+
+  const why = (err) => String((err && err.message) || err);
+
+  function load(file, tracker, size, raw) {
+    const stat = (tracker[file] = { total: size || 0, loaded: 0, done: false });
+    let sink = null;
+    const body = new ReadableStream({
+      start(controller) {
+        sink = controller;
+      },
+    });
+    let given = 0;
+
+    // One try: "" when the whole file is in, else why it failed; { fault } for a status no wait can fix.
+    async function once() {
+      let res;
+      try {
+        res = await fetch(file);
+      } catch (err) {
+        return why(err);
+      }
+      if (!res.ok) {
+        if (res.status === 408 || res.status === 429 || res.status >= 500) return `HTTP ${res.status}`;
+        return { fault: new Error(`Failed loading file '${file}' (HTTP ${res.status})`) };
+      }
+      const reader = res.body.getReader();
+      let skip = given;
+      for (;;) {
+        let chunk;
+        try {
+          chunk = await reader.read();
+        } catch (err) {
+          return why(err);
+        }
+        if (chunk.done) break;
+        if (skip >= chunk.value.length) {
+          skip -= chunk.value.length;
+          continue;
+        }
+        const part = skip > 0 ? chunk.value.subarray(skip) : chunk.value;
+        skip = 0;
+        sink.enqueue(part);
+        given += part.length;
+        stat.loaded = given;
+      }
+      return skip > 0 ? `the answer ended ${skip} bytes before the ${given} already in` : "";
+    }
+
+    async function run() {
+      const t0 = performance.now();
+      let round = 1;
+      let attempt = 1;
+      for (let all = 1; ; all++) {
+        const failed = await once();
+        if (failed === "") {
+          retrying.delete(file);
+          draw();
+          stat.done = true;
+          sink.close();
+          console.log(`net boot loaded file=${file} mb=${(given / 1048576).toFixed(2)} tries=${all} rounds=${round} ms=${Math.round(performance.now() - t0)}`);
+          return;
+        }
+        if (failed.fault) {
+          retrying.delete(file);
+          draw();
+          sink.error(failed.fault);
+          return;
+        }
+        if (attempt < tries && stuck.length === 0) {
+          const ms = waits[attempt - 1];
+          console.warn(`net boot retry file=${file} try=${attempt}/${tries} round=${round} wait_ms=${ms} error=${failed}`);
+          retrying.add(file);
+          draw();
+          await new Promise((resolve) => setTimeout(resolve, ms));
+          attempt++;
+          if (stuck.length === 0) continue;
+        }
+        console.warn(`net boot stuck file=${file} round=${round} tries=${all} error=${failed}`);
+        retrying.delete(file);
+        await new Promise((resume) => {
+          stuck.push({ file, resume });
+          draw();
+        });
+        round++;
+        attempt = 1;
+      }
+    }
+
+    // A throw here is the consumer's: it stopped reading (the engine failed on the bytes), which no retry fixes.
+    run().catch((err) => console.error(`net boot failed file=${file} error=${why(err)}`));
+    return raw ? Promise.resolve(new Response(body)) : new Response(body).arrayBuffer();
+  }
+
+  globalThis.aaNet = { load };
+})({"en":{"unstable":"Unstable connection. Retrying…","stuck":"Could not load the game data.\nTap to try again."},"vi":{"unstable":"Mạng không ổn định. Đang thử lại…","stuck":"Không tải được dữ liệu game.\nBấm để thử lại."},"th":{"unstable":"การเชื่อมต่อไม่เสถียร กำลังลองใหม่…","stuck":"ไม่สามารถโหลดข้อมูลเกมได้\nแตะเพื่อลองอีกครั้ง"}}, 4, [1000,2000,4000]);</script>
+		<script>(function localServerHost(url, key) {
+  const waiting = new Map();
+  let broken = "";
+  const refuse = (why) => JSON.stringify({ error: { code: "INTERNAL", message: why } });
+  const fail = (why) => {
+    broken = why;
+    console.error(`local server failed: ${why}`);
+    for (const [id, answered] of waiting) answered(id, refuse(why));
+    waiting.clear();
+  };
+  const server = {
+    player: "",
+    isNew: false,
+    send(id, event, input, answered) {
+      if (broken) {
+        setTimeout(() => answered(id, refuse(broken)), 0);
+        return;
+      }
+      waiting.set(id, answered);
+      worker.postMessage({ id, event, input });
+    },
+    // A new player on the next load.
+    wipe() {
+      localStorage.removeItem(key);
+    },
+  };
+  window.aaLocalServer = server;
+  let stored = null;
+  try {
+    stored = localStorage.getItem(key);
+  } catch (err) {
+    console.warn(`local server: the browser keeps no account (${err})`);
+  }
+  let worker;
+  try {
+    worker = new Worker(url);
+  } catch (err) {
+    fail(String(err));
+    return;
+  }
+  worker.onerror = (e) => fail(e.message || "the worker did not load");
+  worker.onmessage = ({ data }) => {
+    if (data.ready) {
+      server.player = data.ready.player;
+      server.isNew = data.ready.isNew;
+      return;
+    }
+    if (data.rivals) {
+      window.aaBoot?.rivals(data.rivals);
+      return;
+    }
+    // Kept before it is answered: a player who leaves right after an answer finds it applied.
+    if (data.store !== null) {
+      try {
+        localStorage.setItem(key, data.store);
+      } catch (err) {
+        console.warn(`local server: the account was not kept (${err})`);
+      }
+    }
+    const answered = waiting.get(data.id);
+    waiting.delete(data.id);
+    if (answered) answered(data.id, data.text);
+  };
+  worker.postMessage({ stored });
+})("local-server.js?v=856a9f8c", "aa-dominus-godot:server:v1");</script>
+		<script>new Worker("gl-warm.js?v=787bfb71");</script>
+		<script>(function hubBoot(texts, files, stored) {
+  const lang = String(navigator.language || "en").slice(0, 2).toLowerCase();
+  const say = texts[lang] || texts.en;
+  const root = document.getElementById("aa-boot");
+  const fill = root.querySelector(".fill");
+  const pct = root.querySelector("i");
+  root.querySelector(".word span").textContent = say.loading;
+  root.querySelector(".tip b").textContent = `${say.tip}:`;
+  root.querySelector(".tip span").innerHTML = say.tips[Math.floor(Math.random() * say.tips.length)];
+  root.querySelector("small").textContent = say.sub;
+  const t0 = performance.now();
+  const mark = (what) => console.log(`hub boot ${what} at_ms=${Math.round(performance.now() - t0)} since_nav_ms=${Math.round(performance.now())}`);
+
+  let shown = 0;
+  function bar(share, seconds) {
+    if (share <= shown) return;
+    shown = share;
+    fill.style.transitionDuration = `${seconds || 0.5}s`;
+    fill.style.transform = `scaleX(${share})`;
+    pct.textContent = `${Math.round(share * 100)}%`;
+  }
+
+  // ---- the versioned files, and the packs fetched ahead ----
+  const base = location.href.replace(/[?#].*$/, "").replace(/[^/]*$/, "");
+  const versioned = (url) => {
+    const rel = String(url).startsWith(base) ? String(url).slice(base.length) : String(url);
+    return files[rel] ? `${rel}?v=${files[rel]}` : url;
+  };
+  const real = window.fetch.bind(window);
+  const early = new Map();
+  window.fetch = (url, init) => {
+    const to = versioned(url);
+    asked.add(to);
+    const got = early.get(to);
+    early.delete(to);
+    // A download ahead that failed is Godot's to make: its own rounds of retries see the fault (web.net-retry).
+    return got ? got.then((r) => r || real(to, init)) : real(to, init);
+  };
+  const asked = new Set();
+  /** Fetches `rel` now for Godot's later request; resolves when it is in. */
+  function ahead(rel) {
+    const to = versioned(rel);
+    if (to === rel || asked.has(to)) return early.get(to);
+    asked.add(to);
+    early.set(
+      to,
+      real(to)
+        .then(async (r) => (r.ok ? new Response(await r.arrayBuffer(), { status: 200, headers: { "Content-Type": "application/octet-stream" } }) : null))
+        .catch(() => null),
+    );
+    return early.get(to);
+  }
+  let format = "";
+  function firstPacks() {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    format = gl && gl.getExtension("WEBGL_compressed_texture_s3tc") ? "s3tc" : "etc2";
+    if (gl) gl.getExtension("WEBGL_lose_context").loseContext();
+    let bases = say.starters;
+    if (stored) bases = [...new Set([...stored.matchAll(/\\?"base\\?":\\?"([a-z]+)/g)].map((m) => m[1]))].filter((id) => files[`packs/${id}.${format}.pck`]).slice(0, 1);
+    for (const id of bases) ahead(`packs/${id}.${format}.pck`);
+    mark(`packs ahead=${bases.join(",")} format=${format}`);
+  }
+
+  // ---- the engine's own downloads, through net-boot.mjs's rounds ----
+  const net = globalThis.aaNet.load;
+  const parts = {};
+  let waiting = 2;
+  globalThis.aaNet.load = (file, tracker, size, raw) => {
+    const mine = {};
+    parts[file] = mine;
+    const out = net(versioned(file), mine, size, raw);
+    // The engine's loader reads its progress and its end from its own tracker.
+    const stat = Object.values(mine)[0];
+    tracker[file] = stat;
+    const poll = setInterval(() => {
+      const all = Object.values(parts).map((p) => Object.values(p)[0]);
+      const total = all.reduce((a, s) => a + s.total, 0);
+      bar(0.7 * (all.reduce((a, s) => a + s.loaded, 0) / Math.max(total, 1)));
+      if (!stat.done) return;
+      clearInterval(poll);
+      mark(`file=${file}`);
+      if (--waiting === 0) {
+        bar(0.85, 4);
+        firstPacks();
+      }
+    }, 100);
+    return out;
+  };
+
+  window.aaBoot = {
+    shell(share) {
+      bar(0.85 + 0.15 * share, 0.3);
+    },
+    done() {
+      if (root.classList.contains("out")) return;
+      mark("done");
+      bar(1, 0.15);
+      root.classList.add("out");
+      setTimeout(() => root.remove(), 400);
+    },
+    // The next rivals' heroes, the first card's (picked as the screen opens) before the others, one at a time: the
+    // fight's weapons and sounds, which Godot asks for on Home, come with the first.
+    async rivals(bases) {
+      if (!format) return;
+      for (const id of bases) await ahead(`packs/${id}.${format}.pck`);
+    },
+    // The page's failure notice (the engine could not start) shows instead.
+    fail() {
+      root.remove();
+    },
+  };
+  mark("page");
+  if ("serviceWorker" in navigator && location.protocol === "https:") window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch((err) => console.warn(`hub boot: no service worker (${err})`)));
+})({"en":{"loading":"Loading","tip":"TIP","tips":["Winning consecutive matches in a single match will earn gem reward.","Win 3 stars in the match the team will be rewarded with boxes.","Login continuously to get gold and experience in the Home Base.","Hero will \u003cem>automatically\u003c/em> use their skills and weapons while fighting.","You can increase Hero's highest level by \u003cem>fusion\u003c/em> them.","Higher the skill level are, higher the usability in the match."],"starters":["kinu","youta","hikari"]},"vi":{"loading":"Đang tải","tip":"MẸO","tips":["Thắng liên tiếp ở các trận đấu đơn sẽ được thưởng Ngọc.","Thắng 3 sao ở trận đấu đội sẽ được thưởng nhiều.","Đăng nhập liên tục để lấy vàng và kinh nghiệm trong Nhà chính.","Anh hùng sẽ \u003cem>tự động\u003c/em> sử dụng các kỹ năng và vũ khí trong khi chiến đấu.","Bạn có thể tăng cấp độ cao nhất của anh hùng bằng cách \u003cem>Hợp thể\u003c/em> các anh hùng.","Cấp của kỹ năng càng cao thì kỹ năng càng tỏ ra hữu dụng hơn."],"starters":["kinu","youta","hikari"]},"th":{"loading":"กำลังโหลด","tip":"ทิป","tips":["การชนะการต่อสู้เดี่ยวจะได้รับรางวัลเพชร","ชนะ 3 ดาวในการแข่งขันแบบทีมได้รับรางวัลใหญ่","เข้าสู่ระบบอย่างต่อเนื่องเพื่อรับทองคำและประสบการณ์ในบ้านหลัก","ฮีโร่จะ\u003cem>อัตโนมัติ\u003c/em> ใช้ทักษะและอาวุธของคุณ ในขณะที่ต่อสู้","คุณสามารถเพิ่มระดับสูงสุดของนักรบได้ด้วย\u003cem> การผสม\u003c/em> นักรบ","ระดับทักษะสูงเท่าไหร่ก็ยิ่งมีประโยชน์มากขึ้นเท่านั้น"],"starters":["kinu","youta","hikari"]}}, {"index.js":"92672e1e","index.pck":"beb52adf","index.wasm":"81c90f77","local-server.js":"856a9f8c","gl-warm.js":"787bfb71","gl-programs.json":"787bfb71","packs/arena-arena_1.pck":"5e876836","packs/arena-arena_2.pck":"d7a6dabd","packs/arena-arena_3.pck":"0abb5eb0","packs/arena-arena_4.pck":"b80dfbbf","packs/arena-arena_5.pck":"65a91c2b","packs/arena-arena_6.pck":"ed0c8cc9","packs/arena-arena_7.pck":"6e43687e","packs/arena-colosseum.pck":"48e679d4","packs/boar.etc2.pck":"36a3f954","packs/boar.s3tc.pck":"54737b71","packs/golem.etc2.pck":"fabe0ca8","packs/golem.s3tc.pck":"e4e33107","packs/hikari.etc2.pck":"f84e47ae","packs/hikari.s3tc.pck":"9e221dce","packs/hitomi.etc2.pck":"efcfcfc3","packs/hitomi.s3tc.pck":"f95bbd95","packs/kaiyo.etc2.pck":"60966b74","packs/kaiyo.s3tc.pck":"21621199","packs/kinu.etc2.pck":"9813dbc4","packs/kinu.s3tc.pck":"7781502b","packs/late.pck":"c95ec84e","packs/matsuko.etc2.pck":"bf77bb0d","packs/matsuko.s3tc.pck":"113d9cf9","packs/music-peritunematerial-battlefield4.pck":"72f12b11","packs/music-peritunematerial-breakthrough.pck":"0228f4b1","packs/music-peritunematerial-crisis.pck":"f60a242e","packs/music-peritunematerial-fight.pck":"115faa22","packs/nishi.etc2.pck":"adf69849","packs/nishi.s3tc.pck":"591d2a12","packs/reiko.etc2.pck":"c155323f","packs/reiko.s3tc.pck":"ed5bcf86","packs/sounds.pck":"78d70481","packs/sumiko.etc2.pck":"57b2cdbc","packs/sumiko.s3tc.pck":"8a121a43","packs/thorn.etc2.pck":"1710fa83","packs/thorn.s3tc.pck":"7b8745a2","packs/tiger.etc2.pck":"826d77f3","packs/tiger.s3tc.pck":"eff3b070","packs/umi.etc2.pck":"98bee853","packs/umi.s3tc.pck":"036e96bd","packs/weapons.etc2.pck":"57533203","packs/weapons.s3tc.pck":"10cd7a39","packs/youta.etc2.pck":"d31ee4a4","packs/youta.s3tc.pck":"1a1191c6","packs/yuuka.etc2.pck":"02679410","packs/yuuka.s3tc.pck":"96215c18"}, (() => { try { return localStorage.getItem("aa-dominus-godot:server:v1"); } catch { return null; } })());</script>
+		<script src="index.js?v=92672e1e"></script>
+		<script>
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":7799868,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_THREADS_ENABLED = false;
+const engine = new Engine(GODOT_CONFIG);
+
+(function () {
+	const statusOverlay = document.getElementById('status');
+	const statusProgress = document.getElementById('status-progress');
+	const statusNotice = document.getElementById('status-notice');
+
+	let initializing = true;
+	let statusMode = '';
+
+	function setStatusMode(mode) {
+		if (statusMode === mode || !initializing) {
+			return;
+		}
+		if (mode === 'hidden') {
+			statusOverlay.remove();
+			initializing = false;
+			return;
+		}
+		statusOverlay.style.visibility = 'visible';
+		statusProgress.style.display = mode === 'progress' ? 'block' : 'none';
+		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
+		statusMode = mode;
+	}
+
+	function setStatusNotice(text) {
+		while (statusNotice.lastChild) {
+			statusNotice.removeChild(statusNotice.lastChild);
+		}
+		const lines = text.split('\n');
+		lines.forEach((line) => {
+			statusNotice.appendChild(document.createTextNode(line));
+			statusNotice.appendChild(document.createElement('br'));
+		});
+	}
+
+	function displayFailureNotice(err) {
+		window.aaBoot?.fail();
+		console.error(err);
+		if (err instanceof Error) {
+			setStatusNotice(err.message);
+		} else if (typeof err === 'string') {
+			setStatusNotice(err);
+		} else {
+			setStatusNotice('An unknown error occurred.');
+		}
+		setStatusMode('notice');
+		initializing = false;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (missing.length !== 0) {
+		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
+			let serviceWorkerRegistrationPromise;
+			try {
+				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
+			} catch (err) {
+				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
+			}
+			// There's a chance that installing the service worker would fix the issue
+			Promise.race([
+				serviceWorkerRegistrationPromise.then((registration) => {
+					if (registration != null) {
+						return Promise.reject(new Error('Service worker already exists.'));
+					}
+					return registration;
+				}).then(() => engine.installServiceWorker()),
+				// For some reason, `getRegistration()` can stall
+				new Promise((resolve) => {
+					setTimeout(() => resolve(), 2000);
+				}),
+			]).then(() => {
+				// Reload if there was no error.
+				window.location.reload();
+			}).catch((err) => {
+				console.error('Error while registering service worker:', err);
+			});
+		} else {
+			// Display the message as usual
+			const missingMsg = 'Error\nThe following features required to run Godot projects on the Web are missing:\n';
+			displayFailureNotice(missingMsg + missing.join('\n'));
+		}
+	} else {
+		setStatusMode('progress');
+		engine.startGame({
+			'onProgress': function (current, total) {
+				if (current > 0 && total > 0) {
+					statusProgress.value = current;
+					statusProgress.max = total;
+				} else {
+					statusProgress.removeAttribute('value');
+					statusProgress.removeAttribute('max');
+				}
+			},
+		}).then(() => {
+			setStatusMode('hidden');
+		}, displayFailureNotice);
+	}
+}());
+		</script>
+	</body>
+</html>
+
