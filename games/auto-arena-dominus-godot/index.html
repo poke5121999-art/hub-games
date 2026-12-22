@@ -4,8 +4,8 @@
 		<script src="/survivor-web-hub/js/game-gate.js?v=20261110b"></script>
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
-		<link rel="preload" as="fetch" crossorigin="anonymous" fetchpriority="high" href="index.wasm?v=81c90f77">
-		<link rel="preload" as="fetch" crossorigin="anonymous" fetchpriority="high" href="index.pck?v=be8e683b">
+		<link rel="preload" as="fetch" crossorigin="anonymous" fetchpriority="high" href="index.wasm.gz?v=81c90f77">
+		<link rel="preload" as="fetch" crossorigin="anonymous" fetchpriority="high" href="index.pck.gz?v=2ec9e3e1">
 		<meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data: https://*.supabase.co">
 		<title>Auto Arena Dominus</title>
 		<style>
@@ -349,7 +349,7 @@ body {
   };
   worker.postMessage({ stored });
 })("local-server.js?v=856a9f8c", "aa-dominus-godot:server:v1");</script>
-		<script>new Worker("gl-warm.js?v=012c0ed2");</script>
+		<script>new Worker("gl-warm.js?v=e9367858");</script>
 		<script>(function hubBoot(texts, files, stored) {
   const lang = String(navigator.language || "en").slice(0, 2).toLowerCase();
   const say = texts[lang] || texts.en;
@@ -383,9 +383,10 @@ body {
 
   // ---- the versioned files, and the packs fetched ahead ----
   const base = location.href.replace(/[?#].*$/, "").replace(/[^/]*$/, "");
+  const GZ = /\.(pck|wasm)$/;
   const versioned = (url) => {
     const rel = String(url).startsWith(base) ? String(url).slice(base.length) : String(url);
-    return files[rel] ? `${rel}?v=${files[rel]}` : url;
+    return files[rel] ? `${rel}${GZ.test(rel) ? ".gz" : ""}?v=${files[rel]}` : url;
   };
   const real = window.fetch.bind(window);
 
@@ -418,20 +419,21 @@ body {
     turns = [];
     for (const f of go) f();
   }
-  // ---- a download that goes silent ----
-  // A connection can hang with no error for the best part of a minute (seen on GitHub Pages): a download that brings nothing
-  // for SILENT ms (longer by the try) is asked for again past the cache (whose entry
-  // the hung one holds), and what it had brought is skipped.
-  // Not sooner: freezes of 5 to 10 s end by themselves, and asking again on the same connection only adds to its load.
-  const SILENT = 15000;
+  // ---- a download that breaks or goes silent ----
+  // The big files are kept gzipped as they are (`.gz`, which GitHub Pages sends untouched), so one that breaks, or brings
+  // nothing for SILENT ms (longer by the try), goes on from the very byte it had: nothing is fetched twice. The line to Pages
+  // can lose a third of its packets (2026-12-22), and a hero had to come through whole. Each time on is asked without and
+  // with credentials in turn: a browser keeps a connection for each, and the one that froze may stay so.
+  const SILENT = 4000;
   // How long before the player is told, while they wait for that very file.
   const SILENT_SAID = 2500;
-  const TRIES = 5;
+  // Tries in a row that bring nothing, before the file fails (Godot's own retries and its popup follow).
+  const TRIES = 8;
   const waits = new Set();
   let note = null;
   setInterval(() => {
     const now = performance.now();
-    const say = [...waits].some((w) => w.needed() && (w.tries > 1 || now - w.since > SILENT_SAID));
+    const say = [...waits].some((w) => w.needed() && (w.idle > 0 || now - w.since > SILENT_SAID));
     if (say === Boolean(note)) return;
     if (!say) {
       note.remove();
@@ -445,47 +447,53 @@ body {
     document.body.appendChild(note);
     console.log(`net silent said lang=${lang}`);
   }, 250);
-  function silence(since, tries) {
-    let timer = 0;
-    const gone = new Promise((_, no) => {
-      timer = setInterval(() => {
-        const now = performance.now();
-        if (now - since > SILENT * tries) no(new Error("silent"));
-      }, 500);
-    });
-    return { gone, stop: () => clearInterval(timer) };
-  }
-  async function within(promise, tries, needed) {
-    const wait = { since: performance.now(), tries, needed };
+  async function within(promise, idle, needed) {
+    const wait = { since: performance.now(), idle, needed };
     waits.add(wait);
-    const s = silence(wait.since, tries);
+    let timer = 0;
     try {
-      const r = await Promise.race([promise, s.gone]);
-      return r;
+      return await Promise.race([
+        promise,
+        new Promise((_, no) => {
+          timer = setTimeout(() => no(new Error("silent")), SILENT * Math.min(idle + 1, 4));
+        }),
+      ]);
     } finally {
+      clearTimeout(timer);
       waits.delete(wait);
-      s.stop();
     }
   }
-  /** `real`, its body passed on in pieces of PIECE bytes: Godot takes one a frame, and at the network's own 16 KB an 8 MB hero
-   * that was already here took it 480 frames. `ended` runs once, however it ends. */
+  /** The gzipped `to`, unpacked, in pieces of PIECE bytes: Godot takes one a frame, and at the network's own 16 KB an 8 MB
+   * hero that was already here took it 480 frames. `ended` runs once the download is over, however it ends. */
   async function steady(to, init, ended, needed) {
-    let tries = 0;
+    let got = 0;
+    let total = 0;
+    let idle = 0;
+    let hop = 0;
     let stop = null;
-    const open = async () => {
+    const kept = [];
+    init?.signal?.addEventListener("abort", () => stop?.abort());
+    async function again(err) {
+      stop.abort();
+      if (init?.signal?.aborted || ++idle >= TRIES) throw err;
+      hop++;
+      console.warn(`net ${err.message === "silent" ? "silent" : "broken"} file=${to} got_mb=${(got / 1048576).toFixed(2)} of=${(total / 1048576).toFixed(2)} hop=${hop}`);
+      await new Promise((go) => setTimeout(go, Math.min(4000, 250 * 2 ** (idle - 1))));
+    }
+    async function open() {
       for (;;) {
-        tries++;
         stop = new AbortController();
-        init?.signal?.addEventListener("abort", () => stop.abort());
+        const how = { ...init, signal: stop.signal };
+        if (hop) Object.assign(how, { cache: "no-store", credentials: hop % 2 ? "omit" : "same-origin" }, got ? { headers: { Range: `bytes=${got}-` } } : {});
         try {
-          return await within(real(to, { ...init, signal: stop.signal, ...(tries > 1 ? { cache: "no-store" } : {}) }), tries, needed);
+          const r = await within(real(to, how), idle, needed);
+          if (r.status < 500 && r.status !== 408 && r.status !== 429) return r;
+          await again(new Error(`HTTP ${r.status}`));
         } catch (err) {
-          if (err.message !== "silent" || tries >= TRIES) throw err;
-          console.warn(`net silent file=${to} got_mb=0 try=${tries}`);
-          stop.abort();
+          await again(err);
         }
       }
-    };
+    }
     let r;
     try {
       r = await open();
@@ -497,68 +505,78 @@ body {
       ended();
       return r;
     }
-    const { status, headers } = r;
-    let got = 0;
-    const body = new ReadableStream({
-      async start(out) {
-        let parts = [];
-        let held = 0;
-        const pass = () => {
-          if (!held) return;
-          const piece = new Uint8Array(held);
-          let at = 0;
-          for (const p of parts) {
-            piece.set(p, at);
-            at += p.length;
-          }
-          parts = [];
-          held = 0;
-          out.enqueue(piece);
-        };
+    total = Number(r.headers.get("content-length")) || 0;
+    const unpack = new DecompressionStream("gzip");
+    const into = unpack.writable.getWriter();
+    (async () => {
+      let skip = 0;
+      let reader = r.body.getReader();
+      for (;;) {
+        let next;
         try {
-          let reader = r.body.getReader();
-          let skip = 0;
-          for (;;) {
-            let next;
-            try {
-              next = await within(reader.read(), tries, needed);
-            } catch (err) {
-              if (err.message !== "silent" || tries >= TRIES) throw err;
-              console.warn(`net silent file=${to} got_mb=${(got / 1048576).toFixed(2)} try=${tries}`);
-              stop.abort();
-              const again = await open();
-              if (!again.ok || !again.body) throw new Error(`HTTP ${again.status}`);
-              reader = again.body.getReader();
-              skip = got;
-              continue;
-            }
-            if (next.done) break;
-            let value = next.value;
-            if (skip) {
-              const cut = Math.min(skip, value.length);
-              skip -= cut;
-              value = value.subarray(cut);
-              if (!value.length) continue;
-            }
-            got += value.length;
-            parts.push(value);
-            held += value.length;
-            if (held >= PIECE) pass();
-          }
-          pass();
-          ended();
-          out.close();
+          next = await within(reader.read(), idle, needed);
+          if (next.done && got < total) throw new Error("cut short");
         } catch (err) {
-          ended();
-          out.error(err);
+          await again(err);
+          const on = await open();
+          if (!on.ok || !on.body) throw new Error(`HTTP ${on.status}`);
+          // A server that sends the whole file again: what came before is skipped.
+          skip = on.status === 206 ? 0 : got;
+          reader = on.body.getReader();
+          continue;
         }
+        if (next.done) break;
+        let value = next.value;
+        if (skip) {
+          const cut = Math.min(skip, value.length);
+          skip -= cut;
+          value = value.subarray(cut);
+        }
+        if (!value.length) continue;
+        idle = 0;
+        got += value.length;
+        if (globalThis.caches) kept.push(value);
+        await into.write(value);
+      }
+      ended();
+      await into.close();
+      // The service worker keeps only what came whole: a file that came in parts is kept here, for the next visit.
+      if (hop && globalThis.caches && navigator.serviceWorker?.controller) await (await caches.open("aa-dominus-godot")).put(new URL(to, base).href, new Response(new Blob(kept), { headers: { "Content-Type": "application/gzip" } }));
+    })().catch((err) => {
+      ended();
+      into.abort(err).catch(() => undefined);
+    });
+    const out = unpack.readable.getReader();
+    // All of it is taken in ahead of Godot (64 pieces), or a download made ahead would stop at the first.
+    const body = new ReadableStream({
+      async pull(to_) {
+        const parts = [];
+        let held = 0;
+        while (held < PIECE) {
+          const { done, value } = await out.read();
+          if (done) break;
+          parts.push(value);
+          held += value.length;
+        }
+        if (!held) {
+          to_.close();
+          return;
+        }
+        const piece = new Uint8Array(held);
+        let at = 0;
+        for (const p of parts) {
+          piece.set(p, at);
+          at += p.length;
+        }
+        to_.enqueue(piece);
       },
-      cancel() {
+      cancel(why) {
         ended();
         stop.abort();
+        return out.cancel(why);
       },
-    });
-    return new Response(body, { status, headers });
+    }, { highWaterMark: 64 });
+    return new Response(body, { status: 200, headers: { "Content-Type": to.includes(".wasm") ? "application/wasm" : "application/octet-stream" } });
   }
 
   async function line(rel, to, init) {
@@ -585,8 +603,8 @@ body {
     asked.add(to);
     const got = early.get(to);
     early.delete(to);
-    const rel = to.replace(/\?.*$/, "");
-    const fetched = () => (rel.startsWith("packs/") ? line(rel, to, init) : /^index\.(pck|wasm)$/.test(rel) ? steady(to, init, () => {}, () => !root.classList.contains("out")) : real(to, init));
+    const rel = to.replace(/(\.gz)?\?.*$/, "");
+    const fetched = () => (rel.startsWith("packs/") ? line(rel, to, init) : /^index\.(pck|wasm)$/.test(rel) && to !== rel ? steady(to, init, () => {}, () => !root.classList.contains("out")) : real(to, init));
     // A download ahead that failed is Godot's to make: its own rounds of retries see the fault (web.net-retry).
     return got ? got.then((r) => r || fetched()) : fetched();
   };
@@ -673,10 +691,10 @@ body {
   };
   mark("page");
   if ("serviceWorker" in navigator && location.protocol === "https:") window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch((err) => console.warn(`hub boot: no service worker (${err})`)));
-})({"en":{"loading":"Loading","unstable":"Unstable connection. Retrying…","tip":"TIP","tips":["Winning consecutive matches in a single match will earn gem reward.","Win 3 stars in the match the team will be rewarded with boxes.","Login continuously to get gold and experience in the Home Base.","Hero will \u003cem>automatically\u003c/em> use their skills and weapons while fighting.","You can increase Hero's highest level by \u003cem>fusion\u003c/em> them.","Higher the skill level are, higher the usability in the match."],"starters":["kinu","youta","hikari"]},"vi":{"loading":"Đang tải","unstable":"Mạng không ổn định. Đang thử lại…","tip":"MẸO","tips":["Thắng liên tiếp ở các trận đấu đơn sẽ được thưởng Ngọc.","Thắng 3 sao ở trận đấu đội sẽ được thưởng nhiều.","Đăng nhập liên tục để lấy vàng và kinh nghiệm trong Nhà chính.","Anh hùng sẽ \u003cem>tự động\u003c/em> sử dụng các kỹ năng và vũ khí trong khi chiến đấu.","Bạn có thể tăng cấp độ cao nhất của anh hùng bằng cách \u003cem>Hợp thể\u003c/em> các anh hùng.","Cấp của kỹ năng càng cao thì kỹ năng càng tỏ ra hữu dụng hơn."],"starters":["kinu","youta","hikari"]},"th":{"loading":"กำลังโหลด","unstable":"การเชื่อมต่อไม่เสถียร กำลังลองใหม่…","tip":"ทิป","tips":["การชนะการต่อสู้เดี่ยวจะได้รับรางวัลเพชร","ชนะ 3 ดาวในการแข่งขันแบบทีมได้รับรางวัลใหญ่","เข้าสู่ระบบอย่างต่อเนื่องเพื่อรับทองคำและประสบการณ์ในบ้านหลัก","ฮีโร่จะ\u003cem>อัตโนมัติ\u003c/em> ใช้ทักษะและอาวุธของคุณ ในขณะที่ต่อสู้","คุณสามารถเพิ่มระดับสูงสุดของนักรบได้ด้วย\u003cem> การผสม\u003c/em> นักรบ","ระดับทักษะสูงเท่าไหร่ก็ยิ่งมีประโยชน์มากขึ้นเท่านั้น"],"starters":["kinu","youta","hikari"]}}, {"index.js":"92672e1e","index.pck":"be8e683b","index.wasm":"81c90f77","local-server.js":"856a9f8c","gl-warm.js":"012c0ed2","gl-programs.json":"012c0ed2","packs/arena-arena_1.pck":"5e876836","packs/arena-arena_2.pck":"d7a6dabd","packs/arena-arena_3.pck":"0abb5eb0","packs/arena-arena_4.pck":"b80dfbbf","packs/arena-arena_5.pck":"65a91c2b","packs/arena-arena_6.pck":"ed0c8cc9","packs/arena-arena_7.pck":"6e43687e","packs/arena-colosseum.pck":"48e679d4","packs/boar.etc2.pck":"1b9aaca1","packs/boar.s3tc.pck":"f1c6bb77","packs/golem.etc2.pck":"83f0c92f","packs/golem.s3tc.pck":"db1cbe86","packs/hikari.etc2.pck":"345f5af6","packs/hikari.s3tc.pck":"050a56fd","packs/hitomi.etc2.pck":"a03bac29","packs/hitomi.s3tc.pck":"d007a0fb","packs/kaiyo.etc2.pck":"5b239c60","packs/kaiyo.s3tc.pck":"78c492f6","packs/kinu.etc2.pck":"8d4fa9ae","packs/kinu.s3tc.pck":"d43a5d8a","packs/late.pck":"4b3f532a","packs/matsuko.etc2.pck":"de02ef54","packs/matsuko.s3tc.pck":"267738fc","packs/music-peritunematerial-battlefield4.pck":"72f12b11","packs/music-peritunematerial-breakthrough.pck":"0228f4b1","packs/music-peritunematerial-crisis.pck":"f60a242e","packs/music-peritunematerial-fight.pck":"115faa22","packs/nishi.etc2.pck":"e75ab9e5","packs/nishi.s3tc.pck":"322de147","packs/reiko.etc2.pck":"d006fddf","packs/reiko.s3tc.pck":"e7e342e7","packs/sounds.pck":"78d70481","packs/sumiko.etc2.pck":"54859aca","packs/sumiko.s3tc.pck":"bc8e887f","packs/thorn.etc2.pck":"8e705670","packs/thorn.s3tc.pck":"b750c6e1","packs/tiger.etc2.pck":"ae91dca2","packs/tiger.s3tc.pck":"adc8588e","packs/umi.etc2.pck":"c79c30ed","packs/umi.s3tc.pck":"5dc44a19","packs/weapons.etc2.pck":"dae782af","packs/weapons.s3tc.pck":"9a657c2b","packs/youta.etc2.pck":"de69c595","packs/youta.s3tc.pck":"e048972b","packs/yuuka.etc2.pck":"35279603","packs/yuuka.s3tc.pck":"07219e0e"}, (() => { try { return localStorage.getItem("aa-dominus-godot:server:v1"); } catch { return null; } })());</script>
+})({"en":{"loading":"Loading","unstable":"Unstable connection. Retrying…","tip":"TIP","tips":["Winning consecutive matches in a single match will earn gem reward.","Win 3 stars in the match the team will be rewarded with boxes.","Login continuously to get gold and experience in the Home Base.","Hero will \u003cem>automatically\u003c/em> use their skills and weapons while fighting.","You can increase Hero's highest level by \u003cem>fusion\u003c/em> them.","Higher the skill level are, higher the usability in the match."],"starters":["kinu","youta","hikari"]},"vi":{"loading":"Đang tải","unstable":"Mạng không ổn định. Đang thử lại…","tip":"MẸO","tips":["Thắng liên tiếp ở các trận đấu đơn sẽ được thưởng Ngọc.","Thắng 3 sao ở trận đấu đội sẽ được thưởng nhiều.","Đăng nhập liên tục để lấy vàng và kinh nghiệm trong Nhà chính.","Anh hùng sẽ \u003cem>tự động\u003c/em> sử dụng các kỹ năng và vũ khí trong khi chiến đấu.","Bạn có thể tăng cấp độ cao nhất của anh hùng bằng cách \u003cem>Hợp thể\u003c/em> các anh hùng.","Cấp của kỹ năng càng cao thì kỹ năng càng tỏ ra hữu dụng hơn."],"starters":["kinu","youta","hikari"]},"th":{"loading":"กำลังโหลด","unstable":"การเชื่อมต่อไม่เสถียร กำลังลองใหม่…","tip":"ทิป","tips":["การชนะการต่อสู้เดี่ยวจะได้รับรางวัลเพชร","ชนะ 3 ดาวในการแข่งขันแบบทีมได้รับรางวัลใหญ่","เข้าสู่ระบบอย่างต่อเนื่องเพื่อรับทองคำและประสบการณ์ในบ้านหลัก","ฮีโร่จะ\u003cem>อัตโนมัติ\u003c/em> ใช้ทักษะและอาวุธของคุณ ในขณะที่ต่อสู้","คุณสามารถเพิ่มระดับสูงสุดของนักรบได้ด้วย\u003cem> การผสม\u003c/em> นักรบ","ระดับทักษะสูงเท่าไหร่ก็ยิ่งมีประโยชน์มากขึ้นเท่านั้น"],"starters":["kinu","youta","hikari"]}}, {"index.js":"92672e1e","index.pck":"2ec9e3e1","index.wasm":"81c90f77","local-server.js":"856a9f8c","gl-warm.js":"e9367858","gl-programs.json":"e9367858","packs/arena-arena_1.pck":"5e876836","packs/arena-arena_2.pck":"d7a6dabd","packs/arena-arena_3.pck":"0abb5eb0","packs/arena-arena_4.pck":"b80dfbbf","packs/arena-arena_5.pck":"65a91c2b","packs/arena-arena_6.pck":"ed0c8cc9","packs/arena-arena_7.pck":"6e43687e","packs/arena-colosseum.pck":"48e679d4","packs/boar.etc2.pck":"1b9aaca1","packs/boar.s3tc.pck":"f1c6bb77","packs/golem.etc2.pck":"83f0c92f","packs/golem.s3tc.pck":"db1cbe86","packs/hikari.etc2.pck":"345f5af6","packs/hikari.s3tc.pck":"050a56fd","packs/hitomi.etc2.pck":"a03bac29","packs/hitomi.s3tc.pck":"d007a0fb","packs/kaiyo.etc2.pck":"5b239c60","packs/kaiyo.s3tc.pck":"78c492f6","packs/kinu.etc2.pck":"8d4fa9ae","packs/kinu.s3tc.pck":"d43a5d8a","packs/late.pck":"4b3f532a","packs/matsuko.etc2.pck":"de02ef54","packs/matsuko.s3tc.pck":"267738fc","packs/music-peritunematerial-battlefield4.pck":"72f12b11","packs/music-peritunematerial-breakthrough.pck":"0228f4b1","packs/music-peritunematerial-crisis.pck":"f60a242e","packs/music-peritunematerial-fight.pck":"115faa22","packs/nishi.etc2.pck":"e75ab9e5","packs/nishi.s3tc.pck":"322de147","packs/reiko.etc2.pck":"d006fddf","packs/reiko.s3tc.pck":"e7e342e7","packs/sounds.pck":"78d70481","packs/sumiko.etc2.pck":"54859aca","packs/sumiko.s3tc.pck":"bc8e887f","packs/thorn.etc2.pck":"8e705670","packs/thorn.s3tc.pck":"b750c6e1","packs/tiger.etc2.pck":"ae91dca2","packs/tiger.s3tc.pck":"adc8588e","packs/umi.etc2.pck":"c79c30ed","packs/umi.s3tc.pck":"5dc44a19","packs/weapons.etc2.pck":"dae782af","packs/weapons.s3tc.pck":"9a657c2b","packs/youta.etc2.pck":"de69c595","packs/youta.s3tc.pck":"e048972b","packs/yuuka.etc2.pck":"35279603","packs/yuuka.s3tc.pck":"07219e0e"}, (() => { try { return localStorage.getItem("aa-dominus-godot:server:v1"); } catch { return null; } })());</script>
 		<script src="index.js?v=92672e1e"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":7921520,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":7923984,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
