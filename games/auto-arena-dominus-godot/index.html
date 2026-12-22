@@ -389,10 +389,11 @@ body {
   };
   const real = window.fetch.bind(window);
 
-  // Every pack comes through one line (decision web.download-line), the ones the player needs next first: one starts while
-  // fewer than LANES better ones are under way. One under way is never held back: unread, it would keep room in the
-  // connection that HTTP/2 shares among them all.
-  const LANES = 2;
+  // Every pack comes through one line (decision web.download-line), the ones the player needs next first and one at a time:
+  // on a line that freezes (GitHub Pages from Vietnam, 2026-12-22) seven packs took 28 s one after the other, 53 s six at
+  // once, and small ranges were slower still. Only what a loading fight waits for starts beside another. One under way is
+  // never held back: unread, it would keep room in the connection that HTTP/2 shares among them all.
+  const LANES = 1;
   const PIECE = 1048576;
   const next = { hero: "", picked: Boolean(stored), rivals: [], drawn: new Set(), focus: [] };
   const FIGHT = ["weapons", "sounds", "arena-colosseum"];
@@ -410,7 +411,7 @@ body {
   }
   const before = (a, b) => rank(a.id) - rank(b.id) || a.seq - b.seq;
   async function turn(job) {
-    while (jobs.filter((j) => before(j, job) < 0).length >= LANES) await new Promise((go) => turns.push(go));
+    while (jobs.filter((j) => (j.going && (rank(job.id) > 0 || rank(j.id) === 0)) || before(j, job) < 0).length >= LANES) await new Promise((go) => turns.push(go));
   }
   function moved() {
     const go = turns;
@@ -419,14 +420,13 @@ body {
   }
   // ---- a download that goes silent ----
   // A connection can hang with no error for the best part of a minute (seen on GitHub Pages): a download that brings nothing
-  // for SILENT ms while no other does either, or for SILENT_ALONE by itself (each longer by the try), is asked for again past the cache (whose entry
+  // for SILENT ms (longer by the try) is asked for again past the cache (whose entry
   // the hung one holds), and what it had brought is skipped.
-  const SILENT = 4000;
-  const SILENT_ALONE = 8000;
+  // Not sooner: freezes of 5 to 10 s end by themselves, and asking again on the same connection only adds to its load.
+  const SILENT = 15000;
   // How long before the player is told, while they wait for that very file.
   const SILENT_SAID = 2500;
   const TRIES = 5;
-  let heard = 0;
   const waits = new Set();
   let note = null;
   setInterval(() => {
@@ -450,7 +450,7 @@ body {
     const gone = new Promise((_, no) => {
       timer = setInterval(() => {
         const now = performance.now();
-        if (now - since > SILENT_ALONE * tries || (now - since > SILENT * tries && now - heard > SILENT * tries)) no(new Error("silent"));
+        if (now - since > SILENT * tries) no(new Error("silent"));
       }, 500);
     });
     return { gone, stop: () => clearInterval(timer) };
@@ -461,7 +461,6 @@ body {
     const s = silence(wait.since, tries);
     try {
       const r = await Promise.race([promise, s.gone]);
-      heard = performance.now();
       return r;
     } finally {
       waits.delete(wait);
@@ -571,6 +570,7 @@ body {
     };
     init?.signal?.addEventListener("abort", end);
     await turn(job);
+    job.going = true;
     if (init?.signal?.aborted) {
       end();
       init.signal.throwIfAborted();
