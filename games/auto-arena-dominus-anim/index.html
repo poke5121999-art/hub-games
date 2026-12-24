@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Phòng thử động tác · Auto Arena Dominus</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<link rel="icon" href="../auto-arena-dominus-godot/index.icon.png">
+<link rel="stylesheet" href="lab.css?v=d8a5eee3">
+</head>
+<body>
+<main id="stage" aria-label="Nhân vật">
+  <canvas id="canvas" tabindex="-1"></canvas>
+  <div id="touch"></div>
+  <div id="wait" role="status"><b>Đang tải…</b><i><span></span></i></div>
+  <p id="hud" hidden></p>
+</main>
+<section id="bar" aria-label="Phát">
+  <div id="scrub"><div id="marks" aria-hidden="true"></div><input id="at" type="range" min="0" max="1" step="1" value="0" aria-label="Khung hình"></div>
+  <div class="row">
+    <button id="play" class="main">Dừng</button>
+    <button id="prev" aria-label="Lùi một khung">◀ Khung</button>
+    <button id="next" aria-label="Tới một khung">Khung ▶</button>
+    <button id="loop" aria-pressed="true">Lặp</button>
+    <label id="pace">Tốc độ <input id="speed" type="range" min="0.1" max="1.5" step="0.05" value="1"><output id="rate">1×</output></label>
+  </div>
+</section>
+<aside id="panel">
+  <div class="pick">
+    <label>Nhân vật <select id="hero"></select></label>
+    <label>Vũ khí <select id="weapon"></select></label>
+  </div>
+  <div id="groups" class="strip" role="tablist" aria-label="Nhóm động tác"></div>
+  <div id="moves" aria-label="Động tác"></div>
+  <h2>Góc nhìn</h2>
+  <div id="views" class="set"></div>
+  <p class="hint">Kéo trên hình để xoay, chụm hoặc cuộn để phóng.</p>
+  <h2>Hiện</h2>
+  <div id="shows" class="set"></div>
+  <h2>Ghi chú</h2>
+  <div class="set"><button id="note" class="main">Ghi chú khung này</button><button id="copy">Sao chép ghi chú</button></div>
+  <p id="say" role="status"></p>
+  <ol id="notes"></ol>
+</aside>
+<script src="names.js?v=06244339"></script>
+<script src="lab.js?v=ce6e222f"></script>
+</body>
+</html>
