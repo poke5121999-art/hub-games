@@ -11,7 +11,7 @@ window.AA_NAMES = {
   "Hurt Stagger": "Trúng nặng, lảo đảo", "Hurt Stagger High": "Trúng nặng vào đầu", "Hurt Stagger Side": "Trúng nặng một bên (1)", "Hurt Stagger Side Right": "Trúng nặng một bên (2)", "Hurt Slam": "Bị quật xuống đất",
   "Stunned In": "Bắt đầu choáng", "Stunned": "Đứng choáng", "Stunned Out": "Tỉnh lại", "Netted": "Mắc lưới",
   "KO Timber": "Đổ thẳng người", "KO Spin": "Xoay người rồi ngã", "KO Crumple": "Gục tại chỗ", "KO Launch": "Bị hất tung rồi ngã", "KO Wreck": "Văng mạnh rồi ngã", "Get Up": "Đứng dậy",
-  "Win": "Mừng thắng", "Greet": "Chào", "Hurl": "Ném vũ khí",
+  "Win": "Mừng thắng", "Greet": "Chào", "Hail": "Chào lúc giới thiệu", "Hurl": "Ném vũ khí",
   "Jab Cross": "Đấm hai nhịp", "Elbow Knee": "Cùi chỏ rồi lên gối", "Rising Fist": "Đấm móc lên", "High Roundhouse": "Đá vòng cao", "Comet Fists": "Liên hoàn đấm",
   "Cross Cuts": "Chém chéo hai nhát", "Waist Cut": "Chém ngang hông", "Falling Cleave": "Bổ kiếm từ trên",
   "Sweep": "Quét ngang", "Scoop": "Múc từ dưới lên", "Slam": "Nện búa",
