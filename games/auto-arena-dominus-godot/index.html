@@ -352,6 +352,31 @@ body {
   };
   worker.postMessage({ stored });
 })("local-server.js?v=d2c8856f", "aa-dominus-godot:server:v1");</script>
+		<script>(function wholeScreen() {
+  if (!document.fullscreenEnabled || !matchMedia("(pointer: coarse)").matches) return;
+  let wanted = true;
+  let was = false;
+  let refused = 0;
+  const ask = (e) => {
+    if (!wanted || !e.isTrusted || document.fullscreenElement) return;
+    wanted = false;
+    document.documentElement
+      .requestFullscreen({ navigationUI: "hide" })
+      .then(() => screen.orientation?.lock?.("landscape"))
+      .catch((err) => {
+        console.log(`whole screen: ${err.message}`);
+        // No picture of the whole screen yet: the next tap may ask again, three times in all.
+        wanted = !document.fullscreenElement && ++refused < 3;
+      });
+  };
+  addEventListener("touchend", ask, { capture: true, passive: true });
+  document.addEventListener("fullscreenchange", () => {
+    if (document.fullscreenElement) was = true;
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && was && !document.fullscreenElement) wanted = true;
+  });
+})();</script>
 		<script>new Worker("gl-warm.js?v=bccf02d1");</script>
 		<script>// The hub page's own loading screen (decision web.hub-boot), from the first paint until the first screen a player can use:
 // legacy's loading screen in HTML, so nothing of the engine's splash or its blocked first seconds shows. Its bar is the
