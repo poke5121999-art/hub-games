@@ -3,7 +3,8 @@
 // thread they come from there: on Windows (ANGLE over Direct3D) 10.3 s of blocked linking became 0.2 s. The sources are
 // what the game itself handed WebGL in a first session (tools/godot/local-server/gl-capture.mjs writes
 // gl-programs.json: every distinct line once, each program its two shaders as line numbers). A program the game no
-// longer uses costs a compile here, one it changed is compiled by the game as before.
+// longer uses costs a compile here, one it changed is compiled by the game as before. Not on a phone: there the game's
+// links took as long after it as without it (S22: 8.6 s and 8.9 s), and the worker 8 s of the GPU process.
 (async () => {
   const { ctx, ext, lines, shaders, programs } = await (await fetch(`gl-programs.json${self.location.search}`)).json();
   const t0 = performance.now();

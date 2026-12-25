@@ -4,8 +4,8 @@
 		<script src="/survivor-web-hub/js/game-gate.js?v=20261223a"></script>
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
-		<link rel="preload" as="fetch" crossorigin="anonymous" fetchpriority="high" href="index.wasm.gz?v=25e87dd2">
-		<link rel="preload" as="fetch" crossorigin="anonymous" fetchpriority="high" href="index.pck.gz?v=e7771805">
+		<link rel="preload" as="fetch" crossorigin="anonymous" fetchpriority="high" href="index.wasm.gz?v=9eee8c6b">
+		<link rel="preload" as="fetch" crossorigin="anonymous" fetchpriority="high" href="index.pck.gz?v=00784428">
 		<meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data: https://*.supabase.co">
 		<title>Auto Arena Dominus</title>
 		<style>
@@ -352,7 +352,11 @@ body {
   };
   worker.postMessage({ stored });
 })("local-server.js?v=d2c8856f", "aa-dominus-godot:server:v1");</script>
-		<script>(function wholeScreen() {
+		<script>if (!/Android|iPhone|iPad/.test(navigator.userAgent)) new Worker("gl-warm.js?v=61ee0f5b");</script>
+		<script>// A phone's browser keeps its address bar and its foot bar over the game: on an S22 lying on its side they take 143 of
+// 384 points of height. The first tap asks for the whole screen, lying down. A player who leaves it is not asked again
+// until they come back from another app, where the browser itself has ended it.
+(function wholeScreen() {
   if (!document.fullscreenEnabled || !matchMedia("(pointer: coarse)").matches) return;
   let wanted = true;
   let was = false;
@@ -377,7 +381,6 @@ body {
     if (!document.hidden && was && !document.fullscreenElement) wanted = true;
   });
 })();</script>
-		<script>new Worker("gl-warm.js?v=bccf02d1");</script>
 		<script>// The hub page's own loading screen (decision web.hub-boot), from the first paint until the first screen a player can use:
 // legacy's loading screen in HTML, so nothing of the engine's splash or its blocked first seconds shows. Its bar is the
 // real share of what comes first: index.pck and index.wasm (70%), the engine's start (to 85%), the shell's boot (to
@@ -448,8 +451,11 @@ body {
     return id === "late" || id.startsWith("music-") ? 6 : 1;
   }
   const before = (a, b) => rank(a.id) - rank(b.id) || a.seq - b.seq;
+  // The VS screen's pictures (0.15 MB each, `vs-<hero>`) do not queue behind a hero of 8 MB: the first fight opened without them.
+  const small = (id) => id === "vs" || id.startsWith("vs-");
   async function turn(job) {
-    while (jobs.filter((j) => (j.going && (rank(job.id) > 0 || rank(j.id) === 0)) || before(j, job) < 0).length >= LANES) await new Promise((go) => turns.push(go));
+    if (small(job.id)) return;
+    while (jobs.filter((j) => !small(j.id) && ((j.going && (rank(job.id) > 0 || rank(j.id) === 0)) || before(j, job) < 0)).length >= LANES) await new Promise((go) => turns.push(go));
   }
   function moved() {
     const go = turns;
@@ -660,6 +666,7 @@ body {
     let bases = say.starters;
     if (stored) bases = [...new Set([...stored.matchAll(/\\?"base\\?":\\?"([a-z]+)/g)].map((m) => m[1]))].filter((id) => files[`packs/${id}.${format}.pck`]).slice(0, 1);
     next.hero = bases[0] || "";
+    if (stored && next.hero) for (const id of ["vs", `vs-${next.hero}`]) ahead(`packs/${id}.pck`);
     for (const id of bases) ahead(`packs/${id}.${format}.pck`);
     ahead(`packs/weapons.${format}.pck`);
     ahead("packs/sounds.pck");
@@ -710,11 +717,14 @@ body {
       next.hero = base;
       next.picked = true;
       moved();
+      ahead("packs/vs.pck");
+      ahead(`packs/vs-${base}.pck`);
     },
     rivals(bases) {
       next.rivals = bases;
       for (const id of bases) next.drawn.add(id);
       moved();
+      for (const id of bases) ahead(`packs/vs-${id}.pck`);
       if (format) for (const id of bases) ahead(`packs/${id}.${format}.pck`);
     },
     focus(ids) {
@@ -728,10 +738,10 @@ body {
   };
   mark("page");
   if ("serviceWorker" in navigator && location.protocol === "https:") window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch((err) => console.warn(`hub boot: no service worker (${err})`)));
-})({"en":{"loading":"Loading","unstable":"Unstable connection. Retrying…","tip":"TIP","tips":["Winning consecutive matches in a single match will earn gem reward.","Win 3 stars in a team fight and take home more loot.","Login continuously to get gold and experience in the Home Base.","Hero will \u003cem>automatically\u003c/em> use their skills and weapons while fighting.","You can increase Hero's highest level by \u003cem>fusion\u003c/em> them.","Higher the skill level are, higher the usability in the match."],"starters":["kinu","youta","hikari"]},"vi":{"loading":"Đang tải","unstable":"Mạng không ổn định. Đang thử lại…","tip":"MẸO","tips":["Thắng liên tiếp ở các trận đấu đơn sẽ được thưởng Ngọc.","Thắng 3 sao ở trận đấu đội sẽ được thưởng nhiều.","Đăng nhập liên tục để lấy vàng và kinh nghiệm trong Nhà chính.","Anh hùng sẽ \u003cem>tự động\u003c/em> sử dụng các kỹ năng và vũ khí trong khi chiến đấu.","Bạn có thể tăng cấp độ cao nhất của anh hùng bằng cách \u003cem>Hợp thể\u003c/em> các anh hùng.","Cấp của kỹ năng càng cao thì kỹ năng càng tỏ ra hữu dụng hơn."],"starters":["kinu","youta","hikari"]},"th":{"loading":"กำลังโหลด","unstable":"การเชื่อมต่อไม่เสถียร กำลังลองใหม่…","tip":"ทิป","tips":["การชนะการต่อสู้เดี่ยวจะได้รับรางวัลเพชร","ชนะ 3 ดาวในการแข่งขันแบบทีมได้รับรางวัลใหญ่","เข้าสู่ระบบอย่างต่อเนื่องเพื่อรับทองคำและประสบการณ์ในบ้านหลัก","ฮีโร่จะ\u003cem>อัตโนมัติ\u003c/em> ใช้ทักษะและอาวุธของคุณ ในขณะที่ต่อสู้","คุณสามารถเพิ่มระดับสูงสุดของนักรบได้ด้วย\u003cem> การผสม\u003c/em> นักรบ","ระดับทักษะสูงเท่าไหร่ก็ยิ่งมีประโยชน์มากขึ้นเท่านั้น"],"starters":["kinu","youta","hikari"]}}, {"index.js":"982eefef","index.pck":"e7771805","index.wasm":"25e87dd2","local-server.js":"d2c8856f","gl-warm.js":"bccf02d1","gl-programs.json":"bccf02d1","packs/arena-arena_1.pck":"5e876836","packs/arena-arena_2.pck":"d7a6dabd","packs/arena-arena_3.pck":"0abb5eb0","packs/arena-arena_4.pck":"b80dfbbf","packs/arena-arena_5.pck":"65a91c2b","packs/arena-arena_6.pck":"ed0c8cc9","packs/arena-arena_7.pck":"6e43687e","packs/arena-colosseum.pck":"48e679d4","packs/boar.etc2.pck":"0bb48d96","packs/boar.s3tc.pck":"bc8143b0","packs/golem.etc2.pck":"aba9c312","packs/golem.s3tc.pck":"b1a56041","packs/hikari.etc2.pck":"bd25df31","packs/hikari.s3tc.pck":"0dc369e1","packs/hitomi.etc2.pck":"6257f7f4","packs/hitomi.s3tc.pck":"3d701ca3","packs/kaiyo.etc2.pck":"95a20ebe","packs/kaiyo.s3tc.pck":"c79f0e46","packs/kinu.etc2.pck":"2e302ef4","packs/kinu.s3tc.pck":"e086c78d","packs/late.pck":"fea8edce","packs/matsuko.etc2.pck":"99967c75","packs/matsuko.s3tc.pck":"f2732650","packs/moves-axe.pck":"ad9f06fc","packs/moves-banana.pck":"05a214f2","packs/moves-baton.pck":"2a490c22","packs/moves-beer-bottle.pck":"05f9d58d","packs/moves-broadsword.pck":"447ebdc5","packs/moves-bumps.pck":"49783390","packs/moves-dagger.pck":"56cbf1d1","packs/moves-dinosaur-bone.pck":"e301cf33","packs/moves-fan.pck":"8779c258","packs/moves-frying-pan.pck":"25943993","packs/moves-guitar.pck":"dd87172a","packs/moves-hammer.pck":"831e1510","packs/moves-katana.pck":"4741b3f6","packs/moves-keyboard.pck":"f9f86b28","packs/moves-lance.pck":"0d6d2bab","packs/moves-mace.pck":"8226b322","packs/moves-money.pck":"1742bfc9","packs/moves-sai.pck":"ac42412a","packs/moves-scimitar.pck":"5dea94fc","packs/moves-scythe.pck":"45a1cdee","packs/moves-shuriken.pck":"4e9d1d0e","packs/music-peritunematerial-battlefield4.pck":"72f12b11","packs/music-peritunematerial-breakthrough.pck":"0228f4b1","packs/music-peritunematerial-crisis.pck":"f60a242e","packs/music-peritunematerial-fight.pck":"115faa22","packs/nishi.etc2.pck":"63b27fca","packs/nishi.s3tc.pck":"660c3fcc","packs/reiko.etc2.pck":"bf098f0f","packs/reiko.s3tc.pck":"d16b548c","packs/sounds.pck":"78d70481","packs/sumiko.etc2.pck":"2dd3ef9d","packs/sumiko.s3tc.pck":"cd703fe1","packs/thorn.etc2.pck":"c3392bc5","packs/thorn.s3tc.pck":"b4395e9a","packs/tiger.etc2.pck":"f146688a","packs/tiger.s3tc.pck":"f0b01ff0","packs/umi.etc2.pck":"191df2be","packs/umi.s3tc.pck":"531b4e24","packs/vs-hikari.pck":"120df608","packs/vs-hitomi.pck":"0a193bc5","packs/vs-kaiyo.pck":"e1139ad0","packs/vs-kinu.pck":"36d05048","packs/vs-matsuko.pck":"7cdf0329","packs/vs-nishi.pck":"00781adb","packs/vs-reiko.pck":"31b32630","packs/vs-sumiko.pck":"55d9bb9a","packs/vs-umi.pck":"ea8730f0","packs/vs-youta.pck":"d7e9e261","packs/vs-yuuka.pck":"a20d9e5a","packs/vs.pck":"391ba5f1","packs/weapons.etc2.pck":"e593e66b","packs/weapons.s3tc.pck":"edd714e4","packs/youta.etc2.pck":"c44b761b","packs/youta.s3tc.pck":"21f4eb59","packs/yuuka.etc2.pck":"44fbe5f2","packs/yuuka.s3tc.pck":"58ec64a3"}, (() => { try { return localStorage.getItem("aa-dominus-godot:server:v1"); } catch { return null; } })());</script>
+})({"en":{"loading":"Loading","unstable":"Unstable connection. Retrying…","tip":"TIP","tips":["Winning consecutive matches in a single match will earn gem reward.","Win 3 stars in a team fight and take home more loot.","Login continuously to get gold and experience in the Home Base.","Hero will \u003cem>automatically\u003c/em> use their skills and weapons while fighting.","You can increase Hero's highest level by \u003cem>fusion\u003c/em> them.","Higher the skill level are, higher the usability in the match."],"starters":["kinu","youta","hikari"]},"vi":{"loading":"Đang tải","unstable":"Mạng không ổn định. Đang thử lại…","tip":"MẸO","tips":["Thắng liên tiếp ở các trận đấu đơn sẽ được thưởng Ngọc.","Thắng 3 sao ở trận đấu đội sẽ được thưởng nhiều.","Đăng nhập liên tục để lấy vàng và kinh nghiệm trong Nhà chính.","Anh hùng sẽ \u003cem>tự động\u003c/em> sử dụng các kỹ năng và vũ khí trong khi chiến đấu.","Bạn có thể tăng cấp độ cao nhất của anh hùng bằng cách \u003cem>Hợp thể\u003c/em> các anh hùng.","Cấp của kỹ năng càng cao thì kỹ năng càng tỏ ra hữu dụng hơn."],"starters":["kinu","youta","hikari"]},"th":{"loading":"กำลังโหลด","unstable":"การเชื่อมต่อไม่เสถียร กำลังลองใหม่…","tip":"ทิป","tips":["การชนะการต่อสู้เดี่ยวจะได้รับรางวัลเพชร","ชนะ 3 ดาวในการแข่งขันแบบทีมได้รับรางวัลใหญ่","เข้าสู่ระบบอย่างต่อเนื่องเพื่อรับทองคำและประสบการณ์ในบ้านหลัก","ฮีโร่จะ\u003cem>อัตโนมัติ\u003c/em> ใช้ทักษะและอาวุธของคุณ ในขณะที่ต่อสู้","คุณสามารถเพิ่มระดับสูงสุดของนักรบได้ด้วย\u003cem> การผสม\u003c/em> นักรบ","ระดับทักษะสูงเท่าไหร่ก็ยิ่งมีประโยชน์มากขึ้นเท่านั้น"],"starters":["kinu","youta","hikari"]}}, {"index.js":"982eefef","index.pck":"00784428","index.wasm":"9eee8c6b","local-server.js":"d2c8856f","gl-warm.js":"61ee0f5b","gl-programs.json":"61ee0f5b","packs/arena-arena_1.pck":"5e876836","packs/arena-arena_2.pck":"d7a6dabd","packs/arena-arena_3.pck":"0abb5eb0","packs/arena-arena_4.pck":"b80dfbbf","packs/arena-arena_5.pck":"65a91c2b","packs/arena-arena_6.pck":"ed0c8cc9","packs/arena-arena_7.pck":"6e43687e","packs/arena-colosseum.pck":"48e679d4","packs/boar.etc2.pck":"827d76bf","packs/boar.s3tc.pck":"93e9cf83","packs/golem.etc2.pck":"12a28c2c","packs/golem.s3tc.pck":"7d29b172","packs/hikari.etc2.pck":"8fc442e7","packs/hikari.s3tc.pck":"e2ab21ac","packs/hitomi.etc2.pck":"8554ed2d","packs/hitomi.s3tc.pck":"2170cb89","packs/kaiyo.etc2.pck":"333f38f1","packs/kaiyo.s3tc.pck":"eba83d17","packs/kinu.etc2.pck":"e99d7a9e","packs/kinu.s3tc.pck":"5c17cc7e","packs/late.pck":"0cb4a737","packs/matsuko.etc2.pck":"90e711aa","packs/matsuko.s3tc.pck":"87024cb8","packs/moves-axe.pck":"cbd9f210","packs/moves-banana.pck":"ed3a86b6","packs/moves-baton.pck":"43e1ec8b","packs/moves-beer-bottle.pck":"ff8d8f3b","packs/moves-broadsword.pck":"56d7f4aa","packs/moves-bumps.pck":"7265e6b7","packs/moves-dagger.pck":"9c9ab643","packs/moves-dinosaur-bone.pck":"fd1e25a3","packs/moves-fan.pck":"d29e7125","packs/moves-frying-pan.pck":"766f23e0","packs/moves-guitar.pck":"920689dc","packs/moves-hammer.pck":"72a6e469","packs/moves-katana.pck":"72cdb05c","packs/moves-keyboard.pck":"cbd348ce","packs/moves-lance.pck":"cfe066ee","packs/moves-mace.pck":"b8bbecfd","packs/moves-money.pck":"7829aa36","packs/moves-sai.pck":"44db28b6","packs/moves-scimitar.pck":"e8cef0ad","packs/moves-scythe.pck":"ae0e693c","packs/moves-shuriken.pck":"f4f6b544","packs/music-peritunematerial-battlefield4.pck":"72f12b11","packs/music-peritunematerial-breakthrough.pck":"0228f4b1","packs/music-peritunematerial-crisis.pck":"f60a242e","packs/music-peritunematerial-fight.pck":"115faa22","packs/nishi.etc2.pck":"aad2f133","packs/nishi.s3tc.pck":"398e5f8a","packs/reiko.etc2.pck":"ed2033f8","packs/reiko.s3tc.pck":"b2759c86","packs/sounds.pck":"78d70481","packs/sumiko.etc2.pck":"92fb8c60","packs/sumiko.s3tc.pck":"3af5d248","packs/thorn.etc2.pck":"15250b4b","packs/thorn.s3tc.pck":"9624d42c","packs/tiger.etc2.pck":"a3a34d45","packs/tiger.s3tc.pck":"c554b950","packs/umi.etc2.pck":"2622b961","packs/umi.s3tc.pck":"fe16a878","packs/vs-hikari.pck":"120df608","packs/vs-hitomi.pck":"0a193bc5","packs/vs-kaiyo.pck":"e1139ad0","packs/vs-kinu.pck":"36d05048","packs/vs-matsuko.pck":"7cdf0329","packs/vs-nishi.pck":"00781adb","packs/vs-reiko.pck":"31b32630","packs/vs-sumiko.pck":"55d9bb9a","packs/vs-umi.pck":"ea8730f0","packs/vs-youta.pck":"d7e9e261","packs/vs-yuuka.pck":"a20d9e5a","packs/vs.pck":"391ba5f1","packs/weapons.etc2.pck":"7ac57bf9","packs/weapons.s3tc.pck":"ea854ff3","packs/youta.etc2.pck":"eed1741d","packs/youta.s3tc.pck":"e26b005d","packs/yuuka.etc2.pck":"6c4a9952","packs/yuuka.s3tc.pck":"d97a6c80"}, (() => { try { return localStorage.getItem("aa-dominus-godot:server:v1"); } catch { return null; } })());</script>
 		<script src="index.js?v=982eefef"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":11919676,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":true,"fileSizes":{"index.pck":12640444,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
