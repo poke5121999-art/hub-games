@@ -3,7 +3,10 @@
 window.AA_NAMES = {
   "Set Off": "Lấy đà chạy", "Short Step In": "Bước ngắn vào", "Step In": "Bước vào", "Lunge In": "Lướt vào", "Long Lunge In": "Lướt dài vào", "Leap In": "Nhảy vào",
   "Hop Back": "Nhảy lùi", "Step Back": "Bước lùi", "Turn Away": "Quay lưng đi về", "Home": "Về tới chỗ, quay lại", "Run": "Chạy",
-  "Idle": "Thế thủ", "High Idle": "Thế thủ kiếm cao", "Low Idle": "Thế thủ kiếm thấp", "Wait": "Đứng chờ ngoài trận", "Wary": "Canh đòn sắp tới", "Draw": "Rút vũ khí", "Entrance": "Ra sân",
+  "Idle": "Thế thủ", "High Idle": "Thế thủ kiếm cao", "Low Idle": "Thế thủ kiếm thấp", "Wait": "Đứng chờ ngoài trận", "Wary": "Canh đòn sắp tới", "Draw": "Rút vũ khí", "Entrance": "Vào thế đầu trận",
+  "Umi Arrival": "Từ trời lao xuống", "Hitomi Arrival": "Hiện ra từ làn khói", "Sumiko Arrival": "Đấm vỡ tảng đá bước ra", "Natalia Arrival": "Tuột dây thừng xuống",
+  "Nuru Arrival": "Nhảy khỏi lưng hổ", "Mina Arrival": "Đàn dơi tụ lại thành người", "Elizabeth Arrival": "Hiện ra trong tia sét", "Fiona Arrival": "Ba bóng nhập làm một",
+  "Rosabella Arrival": "Nhảy vào luồng đèn", "Cassandra Arrival": "Chạy vào rồi trượt dài", "Angelina Arrival": "Bước ra giữa hàng cờ", "Arrival": "Ra sân kiểu riêng",
   "Guard": "Đỡ đòn", "Back Dash": "Lướt lùi né", "Weave": "Nghiêng người né", "Flinch": "Khựng nhẹ",
   "Hurt Lift": "Bị hất nhấc lên", "Hurt Blast": "Bị đánh văng ra", "Hurt Drive": "Bị đẩy lùi xa", "Hurt High": "Trúng mặt", "Hurt Chin": "Trúng cằm", "Hurt Reel": "Loạng choạng lùi",
   "Hurt Side": "Trúng bên đầu (1)", "Hurt Side Right": "Trúng bên đầu (2)", "Hurt Body": "Trúng bụng", "Hurt Poke": "Bị đâm", "Hurt Flank": "Trúng mạng sườn (1)", "Hurt Flank Right": "Trúng mạng sườn (2)",
