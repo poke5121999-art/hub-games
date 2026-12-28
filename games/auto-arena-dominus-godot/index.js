@@ -1,5 +1,3 @@
-// Put before Godot's glue (web-local.mjs writePage): how its pictures reach the GPU (decision web.whole-pictures).
-// The ETC2 and EAC formats, a phone's alone: 0x9270 to 0x9279.
 function aaPicture(gl, target, level, format, width, height, border, heap, at, size) {
   const picture = target === 3553 && format >= 37488 && format <= 37497 ? gl.getParameter(32873) : null;
   if (picture && level === 0 && !picture.aaRoom && Math.max(width, height) > 4) {
